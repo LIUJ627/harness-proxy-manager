@@ -1,0 +1,56 @@
+name: Build Antigravity Windows test executable
+
+on:
+  push:
+    branches:
+      - build/antigravity-tray-test
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Build and package Windows executable
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the Antigravity feature
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 68bdad4feefaa4c261bcd117869cb778c18cb2fa
+          persist-credentials: false
+
+      - name: Compile the desktop manager
+        shell: powershell
+        run: .\build\build.ps1
+
+      - name: Check embedded windows and write checksum
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Get-Item -LiteralPath .\dist\ChatGPTProxyManager.exe
+          Add-Type -AssemblyName PresentationFramework
+          $assembly = [System.Reflection.Assembly]::LoadFrom($exe.FullName)
+          foreach ($name in @('MainWindow.xaml', 'AntigravityWindow.xaml')) {
+              $stream = $assembly.GetManifestResourceStream($name)
+              if ($null -eq $stream) { throw "Missing embedded resource $name" }
+              try {
+                  $window = [System.Windows.Markup.XamlReader]::Load($stream)
+                  if ($window -isnot [System.Windows.Window]) { throw "Invalid window $name" }
+                  $window.Close()
+              } finally {
+                  $stream.Dispose()
+              }
+          }
+          $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($exe.Name)" | Set-Content -LiteralPath .\dist\SHA256.txt -Encoding ascii
+
+      - name: Upload Windows test ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: harness-proxy-manager-windows-test
+          path: |
+            dist/ChatGPTProxyManager.exe
+            dist/SHA256.txt
+          if-no-files-found: error
+          retention-days: 14
