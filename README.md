@@ -1,11 +1,10 @@
-﻿# ChatGPT 代理助手
+﻿# Harness Proxy Manager
 
 **中文** | [English](README.en.md)
 
-**让 ChatGPT 桌面版直接走本地代理启动 —— 不用再开系统代理，也不用开 TUN 模式。**
+**在同一个 Windows 窗口管理 ChatGPT 和 Antigravity 的代理设置与启动。**
 
-Windows 与 macOS 双平台：Windows 版是一个 460 KB 的单文件小工具（C# / WPF，无需安装任何运行时），
-macOS 版是 SwiftUI 原生应用，两者界面与功能一致，实现原理各按系统特性设计。
+Windows 版使用 C# / WPF，并生成单个可执行文件。macOS 目录包含面向 ChatGPT 的原有 SwiftUI 应用。
 
 [![Release](https://img.shields.io/github/v/release/xztsummer/chatgpt-proxy-manager?label=下载&style=flat-square&color=4f8cff)](../../releases/latest)
 [![Platform](https://img.shields.io/badge/平台-Windows%2010%20%2F%2011%20·%20macOS%2013%2B-4f8cff?style=flat-square)](#系统要求)
@@ -107,7 +106,7 @@ ChatGPT 桌面版是 MSIX 打包应用（包名 `OpenAI.Codex`），内部同时
 
 ### Antigravity 与系统托盘（Windows）
 
-点击标题栏的 **Antigravity**，确认自动找到的程序路径，或浏览选择 `Antigravity.exe`。代理默认是 `127.0.0.1:7890`，可以独立修改。点「启动 Antigravity」会把代理参数传给新进程，并保留本地回环地址直连。界面也可以检测代理端口和打开 Antigravity 的日志目录。
+在主窗口顶部选择与 **ChatGPT** 并列的 **Antigravity** 卡片，确认程序路径，或浏览选择 `Antigravity.exe`。代理默认是 `127.0.0.1:7890`，可以独立修改。点「启动 Antigravity」会把代理参数传给新进程，并保留本地回环地址直连。界面也可以检测代理端口和打开 Antigravity 的日志目录。
 
 点击主窗口右上角的 **×** 会隐藏到系统托盘。双击托盘图标可以恢复窗口，右键选「退出管理器」可以退出。
 

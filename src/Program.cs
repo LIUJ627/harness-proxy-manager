@@ -4,6 +4,9 @@ using System.Diagnostics;
 using System.Windows;
 using System.Threading;
 
+[assembly: System.Reflection.AssemblyTitle(ChatGPTProxyManager.AppConstants.ProductName)]
+[assembly: System.Reflection.AssemblyProduct(ChatGPTProxyManager.AppConstants.ProductName)]
+
 namespace ChatGPTProxyManager
 {
     internal static class Program

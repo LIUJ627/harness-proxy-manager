@@ -1,11 +1,10 @@
-﻿# ChatGPT Proxy Assistant
+﻿# Harness Proxy Manager
 
 [中文](README.md) | **English**
 
-**Launch the ChatGPT desktop app through your local proxy — no more system proxy, no more TUN mode.**
+**Configure and launch ChatGPT and Antigravity from one Windows window.**
 
-Available for **Windows and macOS**: the Windows version is a single-file utility (~460 KB) with no
-runtime to install; the macOS version is a native SwiftUI app. Both share the same features and visual style.
+The Windows version builds as a single executable using C# and WPF. The macOS directory contains the original SwiftUI app for ChatGPT.
 
 [![Release](https://img.shields.io/github/v/release/xztsummer/chatgpt-proxy-manager?label=download&style=flat-square&color=4f8cff)](../../releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20%C2%B7%20macOS%2013%2B-4f8cff?style=flat-square)](#requirements)
@@ -109,7 +108,7 @@ And MSIX packaged-app shortcuts **cannot carry launch arguments**. That is the r
 
 ### Antigravity and the notification area (Windows)
 
-Click **Antigravity** in the title bar. Confirm the detected path or browse for `Antigravity.exe`. Its proxy address defaults to `127.0.0.1:7890` and can be configured separately. The launch button passes the proxy settings to the new Antigravity process and keeps loopback traffic local. The window also provides a proxy-port check and opens the Antigravity log directory.
+Pick the **Antigravity** card alongside **ChatGPT** at the top of the main window. Confirm the detected path or browse for `Antigravity.exe`. Its proxy address defaults to `127.0.0.1:7890` and can be configured separately. The launch button passes the proxy settings to the new Antigravity process and keeps loopback traffic local. The window also provides a proxy-port check and opens the Antigravity log directory.
 
 Click the main window's **×** to hide it in the notification area. Double-click the icon to reopen the manager or right-click it to exit.
 

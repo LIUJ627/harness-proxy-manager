@@ -5,7 +5,7 @@
   <!-- 文字 -->
   <SolidColorBrush x:Key="TextPrimary" Color="#FFF2F5FA" />
   <SolidColorBrush x:Key="TextSecondary" Color="#FFA8B0BE" />
-  <SolidColorBrush x:Key="TextMuted" Color="#FF6E7787" />
+  <SolidColorBrush x:Key="TextMuted" Color="#FF8995A8" />
   <SolidColorBrush x:Key="DangerText" Color="#FFFFD9D9" />
   <SolidColorBrush x:Key="OnAccentText" Color="#FFFFFFFF" />
 
@@ -18,6 +18,8 @@
   <SolidColorBrush x:Key="CardBg" Color="#14FFFFFF" />
   <SolidColorBrush x:Key="CardBgSoft" Color="#0BFFFFFF" />
   <SolidColorBrush x:Key="CardBorder" Color="#1BFFFFFF" />
+  <SolidColorBrush x:Key="AppTabHover" Color="#FF252F40" />
+  <SolidColorBrush x:Key="AppTabSelected" Color="#FF202C46" />
 
   <!-- 叠加层与描边 -->
   <SolidColorBrush x:Key="OverlayFaint" Color="#12FFFFFF" />
@@ -43,6 +45,7 @@
 
   <!-- 语义色 -->
   <SolidColorBrush x:Key="Accent" Color="#FF5B8DEF" />
+  <SolidColorBrush x:Key="PrimaryAction" Color="#FF315FB8" />
   <SolidColorBrush x:Key="Success" Color="#FF3DDC97" />
   <SolidColorBrush x:Key="Warning" Color="#FFF5B544" />
   <SolidColorBrush x:Key="Danger" Color="#FFF87171" />

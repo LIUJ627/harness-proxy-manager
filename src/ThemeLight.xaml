@@ -5,7 +5,7 @@
   <!-- 文字 -->
   <SolidColorBrush x:Key="TextPrimary" Color="#FF151A22" />
   <SolidColorBrush x:Key="TextSecondary" Color="#FF566077" />
-  <SolidColorBrush x:Key="TextMuted" Color="#FF8791A3" />
+  <SolidColorBrush x:Key="TextMuted" Color="#FF667185" />
   <SolidColorBrush x:Key="DangerText" Color="#FFC0392B" />
   <SolidColorBrush x:Key="OnAccentText" Color="#FFFFFFFF" />
 
@@ -15,6 +15,8 @@
   <SolidColorBrush x:Key="CardBg" Color="#FFFFFFFF" />
   <SolidColorBrush x:Key="CardBgSoft" Color="#FFF8FAFD" />
   <SolidColorBrush x:Key="CardBorder" Color="#FFE8EBF2" />
+  <SolidColorBrush x:Key="AppTabHover" Color="#FFF1F5FC" />
+  <SolidColorBrush x:Key="AppTabSelected" Color="#FFEAF1FF" />
 
   <!-- 叠加层与描边 -->
   <SolidColorBrush x:Key="OverlayFaint" Color="#FFF1F4F9" />
@@ -40,6 +42,7 @@
 
   <!-- 语义色（在白底上保持足够对比度） -->
   <SolidColorBrush x:Key="Accent" Color="#FF2F6BDB" />
+  <SolidColorBrush x:Key="PrimaryAction" Color="#FF255BC7" />
   <SolidColorBrush x:Key="Success" Color="#FF0E8F62" />
   <SolidColorBrush x:Key="Warning" Color="#FFA96500" />
   <SolidColorBrush x:Key="Danger" Color="#FFD0453A" />
@@ -68,6 +71,6 @@
   </LinearGradientBrush>
 
   <!-- 卡片投影：浅色界面靠它分层 -->
-  <DropShadowEffect x:Key="CardShadow" Color="#FF2A3A55" BlurRadius="16" ShadowDepth="2"
-                    Direction="270" Opacity="0.10" RenderingBias="Quality" />
+  <DropShadowEffect x:Key="CardShadow" Color="#FF2A3A55" BlurRadius="11" ShadowDepth="1"
+                    Direction="270" Opacity="0.07" RenderingBias="Quality" />
 </ResourceDictionary>

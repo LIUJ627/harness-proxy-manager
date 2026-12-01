@@ -19,7 +19,7 @@ namespace ChatGPTProxyManager
 {
     internal static class AppConstants
     {
-        public const string ProductName = "ChatGPT 代理助手";
+        public const string ProductName = "Harness Proxy Manager";
         public const string Version = "1.2";
         public const string ManagedShortcutName = "ChatGPT（本地代理）.lnk";
         public const string AppShortcutName = "ChatGPT.lnk";

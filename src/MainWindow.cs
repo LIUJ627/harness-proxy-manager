@@ -30,27 +30,24 @@ namespace ChatGPTProxyManager
         private readonly ObservableCollection<LogEntry> _logItems = new ObservableCollection<LogEntry>();
         private readonly Window _window;
 
-        private TextBlock _heroTitle, _heroSubtitle, _heroBadge;
-        private Ellipse _heroDisc, _heroHalo;
+        private TextBlock _heroTitle, _heroSubtitle;
+        private Ellipse _heroDisc;
         private System.Windows.Shapes.Path _heroGlyph;
-        private Ellipse _chipAppDot, _chipPortDot, _chipEnvDot;
-        private TextBlock _chipAppText, _chipPortText, _chipEnvText;
         private TextBox _txtHost, _txtPort;
-        private TextBlock _txtTestResult, _txtStatus, _txtActionHint;
+        private TextBlock _txtTestResult, _txtStatus;
         private Button _btnTest, _btnEnable, _btnLaunch, _btnRestore, _btnRefresh, _btnCopyLog, _btnClearLog, _btnMin, _btnClose;
         private CheckBox _chkShortcut, _chkEnv, _chkAutoLaunch;
         private StackPanel _detList;
         private ListBox _logList;
         private Grid _busyRing;
         private RotateTransform _busyRotate;
-        private Border _fallbackBg, _rootBorder, _heroCard;
+        private Border _fallbackBg, _rootBorder;
         private Grid _titleBar;
 
         private TextBlock _detApp, _detPort, _detSysProxy, _detTun, _detEnv, _detShortcut, _detRunning;
         private Ellipse _dotApp, _dotPort, _dotSysProxy, _dotTun, _dotEnv, _dotShortcut, _dotRunning;
         private bool _busy;
         private bool _backdropApplied;
-        private Window _antigravityWindow;
         private Forms.NotifyIcon _trayIcon;
         private Forms.ContextMenuStrip _trayMenu;
         private System.Drawing.Icon _trayImage;
@@ -76,9 +73,11 @@ namespace ChatGPTProxyManager
             _settings = settings;
             _themeMode = ThemeManager.Parse(settings.Theme);
             _window = LoadXaml();
+            _window.Title = AppConstants.ProductName;
             ApplyTheme();          // 先装主题字典，后面的 Resource() 才有值
             BindControls();
             WireEvents();
+            new AntigravityPanel(_window);
             ApplyBackdrop();
             LoadHistory();
             if (!string.IsNullOrEmpty(startupWarning))
@@ -113,21 +112,12 @@ namespace ChatGPTProxyManager
         {
             _heroTitle = Find<TextBlock>("HeroTitle");
             _heroSubtitle = Find<TextBlock>("HeroSubtitle");
-            _heroBadge = Find<TextBlock>("HeroBadge");
             _heroDisc = Find<Ellipse>("HeroDisc");
-            _heroHalo = Find<Ellipse>("HeroHalo");
             _heroGlyph = Find<System.Windows.Shapes.Path>("HeroGlyph");
-            _chipAppDot = Find<Ellipse>("ChipAppDot");
-            _chipPortDot = Find<Ellipse>("ChipPortDot");
-            _chipEnvDot = Find<Ellipse>("ChipEnvDot");
-            _chipAppText = Find<TextBlock>("ChipAppText");
-            _chipPortText = Find<TextBlock>("ChipPortText");
-            _chipEnvText = Find<TextBlock>("ChipEnvText");
             _txtHost = Find<TextBox>("TxtHost");
             _txtPort = Find<TextBox>("TxtPort");
             _txtTestResult = Find<TextBlock>("TxtTestResult");
             _txtStatus = Find<TextBlock>("TxtStatus");
-            _txtActionHint = Find<TextBlock>("TxtActionHint");
             _btnTest = Find<Button>("BtnTest");
             _btnEnable = Find<Button>("BtnEnable");
             _btnLaunch = Find<Button>("BtnLaunch");
@@ -146,11 +136,11 @@ namespace ChatGPTProxyManager
             _busyRotate = Find<RotateTransform>("BusyRotate");
             _fallbackBg = Find<Border>("FallbackBg");
             _rootBorder = Find<Border>("RootBorder");
-            _heroCard = Find<Border>("HeroCard");
             _titleBar = Find<Grid>("TitleBar");
             _btnThemeLight = Find<ToggleButton>("BtnThemeLight");
             _btnThemeDark = Find<ToggleButton>("BtnThemeDark");
             _btnThemeSystem = Find<ToggleButton>("BtnThemeSystem");
+            UpdateThemeButtons();
 
             _txtHost.Text = _settings.ProxyHost;
             _txtPort.Text = _settings.ProxyPort.ToString();
@@ -178,7 +168,7 @@ namespace ChatGPTProxyManager
         private void AddDetRow(string label, out Ellipse dot, out TextBlock value)
         {
             var grid = new Grid();
-            grid.Margin = new Thickness(0, 0, 0, 15);
+            grid.Margin = new Thickness(0, 0, 0, 10);
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -222,7 +212,6 @@ namespace ChatGPTProxyManager
         {
             _btnMin.Click += delegate { _window.WindowState = WindowState.Minimized; };
             _btnClose.Click += delegate { _window.Close(); };
-            Find<Button>("BtnAntigravity").Click += OnAntigravityClick;
             _titleBar.MouseLeftButtonDown += OnTitleBarMouseDown;
             _btnRefresh.Click += OnRefreshClick;
             _btnTest.Click += OnTestClick;
@@ -354,7 +343,7 @@ namespace ChatGPTProxyManager
         private void OnTitleBarMouseDown(object sender, MouseButtonEventArgs e)
         {
             if (e.ButtonState != MouseButtonState.Pressed) return;
-            if (FindAncestor<Button>(e.OriginalSource as DependencyObject) != null) return;
+            if (FindAncestor<ButtonBase>(e.OriginalSource as DependencyObject) != null) return;
             try { _window.DragMove(); }
             catch { }
         }
@@ -395,17 +384,6 @@ namespace ChatGPTProxyManager
             try { ReadSettingsFromUi(); } catch { }
         }
 
-        private void OnAntigravityClick(object sender, RoutedEventArgs e)
-        {
-            if (_antigravityWindow == null)
-            {
-                _antigravityWindow = new AntigravityWindow(_window).Window;
-                _antigravityWindow.Closed += delegate { _antigravityWindow = null; };
-            }
-            _antigravityWindow.Show();
-            _antigravityWindow.Activate();
-        }
-
         private void InitializeTray()
         {
             try
@@ -444,7 +422,6 @@ namespace ChatGPTProxyManager
             {
                 if (_exitRequested || _trayIcon == null) return;
                 try { ReadSettingsFromUi(); } catch { }
-                if (_antigravityWindow != null) _antigravityWindow.Hide();
                 _window.Hide();
             }));
         }
@@ -548,19 +525,6 @@ namespace ChatGPTProxyManager
             _heroSubtitle.Text = subtitle;
             _heroGlyph.Data = Geometry.Parse(glyph);
             _heroDisc.Fill = badge;
-            _heroHalo.Stroke = badge;
-            _heroHalo.Opacity = 0.16;
-
-            var pulse = new DoubleAnimation(0.06, 0.16, TimeSpan.FromMilliseconds(300));
-            pulse.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
-            _heroHalo.BeginAnimation(UIElement.OpacityProperty, pulse);
-        }
-
-        private void SetChip(Ellipse dot, TextBlock text, bool ok, bool warn, string label)
-        {
-            Brush color = ok ? Resource("Success") : (warn ? Resource("Warning") : Resource("Neutral"));
-            dot.Fill = color;
-            text.Text = label;
         }
 
         private void SetBusy(bool busy, string status)
@@ -783,43 +747,32 @@ namespace ChatGPTProxyManager
 
             // —— 顶部状态
             bool configured = d.EnvMatches && lnkCount > 0;
-            SetChip(_chipAppDot, _chipAppText, d.App != null, false, d.App != null ? "ChatGPT 已安装" : "未找到 ChatGPT");
-            SetChip(_chipPortDot, _chipPortText, d.PortListening, false, d.PortListening ? "代理端口正常" : "代理端口未监听");
-            SetChip(_chipEnvDot, _chipEnvText, configured, true, configured ? "启动配置完成" : "启动配置未完成");
 
             if (d.App == null)
             {
                 SetHero(HeroState.Error, "未找到 ChatGPT 桌面版",
                     "请在 Microsoft Store 安装 ChatGPT 桌面应用后点击「重新检测」。");
-                _txtActionHint.Text = "缺少应用";
             }
             else if (!d.PortListening)
             {
                 SetHero(HeroState.Error, "代理端口未监听",
-                    "无法连接 " + proxyDesc + "，请先启动代理客户端（如 Clash Verge），或修改为其它代理地址后重新检测。");
-                _txtActionHint.Text = "请先启动代理客户端";
+                    "无法连接 " + proxyDesc + "。请检查代理客户端或地址，再重新检测。");
             }
             else if (configured)
             {
                 SetHero(HeroState.Ok, "代理已就绪",
-                    "双击桌面或开始菜单中的「ChatGPT」即可启动，流量经 " + _settings.ProxyUrl +
-                    " 转发，无需再开启系统代理或 TUN 模式。");
-                _txtActionHint.Text = "当前状态：已开启";
+                    "桌面和开始菜单中的代理快捷方式已可通过 " + proxyDesc + " 启动 ChatGPT。");
             }
             else if (d.EnvMatches || lnkCount > 0 || d.DesktopTakenOver)
             {
                 SetHero(HeroState.Warn, "配置不完整",
                     "部分设置缺失，点击「一键开启」即可补齐。");
-                _txtActionHint.Text = "推荐操作：一键开启";
             }
             else
             {
                 SetHero(HeroState.Idle, "尚未开启",
-                    "点击「一键开启」后，ChatGPT 将通过 " + _settings.ProxyUrl + " 启动，无需系统代理或 TUN。");
-                _txtActionHint.Text = "推荐操作：一键开启";
+                    "点击「一键开启」应用当前设置，并创建 ChatGPT 的代理快捷方式。");
             }
-
-            _heroBadge.Text = "";
         }
 
         // ================= 操作 =================
