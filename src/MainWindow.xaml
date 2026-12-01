@@ -356,6 +356,8 @@
             </Border>
           </StackPanel>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+            <Button x:Name="BtnAntigravity" Content="Antigravity" Width="94" Height="30" Margin="0,0,10,0"
+                    VerticalAlignment="Center" ToolTip="Antigravity 代理启动" Style="{StaticResource SecondaryButton}" />
             <Border x:Name="ThemeSwitch" CornerRadius="8" Background="{DynamicResource OverlayFaint}"
                     BorderBrush="{DynamicResource BorderSoft}" BorderThickness="1" Padding="2"
                     Margin="0,0,10,0" VerticalAlignment="Center">

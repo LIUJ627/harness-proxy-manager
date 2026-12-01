@@ -1,0 +1,39 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Antigravity 代理启动"
+        Width="580" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13"
+        Background="{DynamicResource RootBg}" Foreground="{DynamicResource TextPrimary}">
+  <Border Margin="16" Style="{DynamicResource Card}">
+    <StackPanel>
+      <TextBlock Text="程序路径" Style="{DynamicResource FieldLabel}" />
+      <Grid Margin="0,0,0,16">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <TextBox x:Name="ExecutablePath" Height="34" Style="{DynamicResource InputBox}"
+                 AutomationProperties.Name="Antigravity 程序路径" />
+        <Button x:Name="Browse" Grid.Column="1" Content="浏览…" Width="80" Margin="8,0,0,0"
+                Style="{DynamicResource SecondaryButton}" />
+      </Grid>
+
+      <TextBlock Text="HTTP 代理地址" Style="{DynamicResource FieldLabel}" />
+      <TextBox x:Name="ProxyAddress" Height="34" Style="{DynamicResource InputBox}"
+               AutomationProperties.Name="Antigravity HTTP 代理地址" />
+
+      <StackPanel Margin="0,16,0,0" Orientation="Horizontal">
+        <Button x:Name="Launch" Content="启动 Antigravity" Width="142" Height="38"
+                Style="{DynamicResource PrimaryButton}" IsDefault="True" />
+        <Button x:Name="TestProxy" Content="检测端口" Width="88" Height="38" Margin="8,0,0,0"
+                Style="{DynamicResource SecondaryButton}" />
+        <Button x:Name="OpenLogs" Content="打开日志目录" Width="110" Height="38" Margin="8,0,0,0"
+                Style="{DynamicResource SecondaryButton}" />
+      </StackPanel>
+      <TextBlock x:Name="Status" Margin="0,12,0,0" MinHeight="18" TextWrapping="Wrap"
+                 Foreground="{DynamicResource TextSecondary}" AutomationProperties.LiveSetting="Polite" />
+    </StackPanel>
+  </Border>
+</Window>

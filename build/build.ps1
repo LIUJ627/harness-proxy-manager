@@ -7,7 +7,8 @@ $distDir = Join-Path $root 'dist'
 if (-not (Test-Path $distDir)) { New-Item -ItemType Directory -Path $distDir | Out-Null }
 
 # 1) 源码统一写为 UTF-8 BOM，避免 csc 按本地代码页解析中文
-foreach ($name in @('Core.cs', 'MainWindow.cs', 'Program.cs', 'MainWindow.xaml', 'ThemeLight.xaml', 'ThemeDark.xaml')) {
+foreach ($name in @('Core.cs', 'MainWindow.cs', 'Program.cs', 'MainWindow.xaml', 'ThemeLight.xaml', 'ThemeDark.xaml',
+    'AntigravityLauncher.cs', 'AntigravityWindow.cs', 'AntigravityWindow.xaml')) {
     $path = Join-Path $srcDir $name
     $text = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
     [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($true)))
@@ -27,8 +28,10 @@ if (-not (Test-Path $csc)) { throw "找不到 csc.exe：$csc" }
 $refs = @(
     (Join-Path $fw 'System.dll'),
     (Join-Path $fw 'System.Core.dll'),
+    (Join-Path $fw 'System.Drawing.dll'),
     (Join-Path $fw 'System.Xml.dll'),
     (Join-Path $fw 'System.Management.dll'),
+    (Join-Path $fw 'System.Windows.Forms.dll'),
     (Join-Path $fw 'System.Xaml.dll'),
     (Join-Path $fw 'WPF\WindowsBase.dll'),
     (Join-Path $fw 'WPF\PresentationCore.dll'),
@@ -47,10 +50,13 @@ $arguments = @(
     ('/win32icon:' + $icon),
     ('/win32manifest:' + (Join-Path $srcDir 'app.manifest')),
     ('/resource:' + (Join-Path $srcDir 'MainWindow.xaml') + ',MainWindow.xaml'),
+    ('/resource:' + (Join-Path $srcDir 'AntigravityWindow.xaml') + ',AntigravityWindow.xaml'),
     ('/resource:' + (Join-Path $srcDir 'ThemeLight.xaml') + ',ThemeLight.xaml'),
     ('/resource:' + (Join-Path $srcDir 'ThemeDark.xaml') + ',ThemeDark.xaml'),
     ('/reference:' + ($refs -join ';')),
     (Join-Path $srcDir 'Core.cs'),
+    (Join-Path $srcDir 'AntigravityLauncher.cs'),
+    (Join-Path $srcDir 'AntigravityWindow.cs'),
     (Join-Path $srcDir 'MainWindow.cs'),
     (Join-Path $srcDir 'Program.cs')
 )

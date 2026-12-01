@@ -107,6 +107,12 @@ And MSIX packaged-app shortcuts **cannot carry launch arguments**. That is the r
 > "More info" → "Run anyway". If you prefer, build it yourself from source — the build is reproducible
 > from this repository.
 
+### Antigravity and the notification area (Windows)
+
+Click **Antigravity** in the title bar. Confirm the detected path or browse for `Antigravity.exe`. Its proxy address defaults to `127.0.0.1:7890` and can be configured separately. The launch button passes the proxy settings to the new Antigravity process and keeps loopback traffic local. The window also provides a proxy-port check and opens the Antigravity log directory.
+
+Click the main window's **×** to hide it in the notification area. Double-click the icon to reopen the manager or right-click it to exit.
+
 ### Requirements
 
 - Windows 10 19041+ or Windows 11 (x64)

@@ -2,11 +2,13 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -16,6 +18,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Reflection;
+using Forms = System.Windows.Forms;
 
 namespace ChatGPTProxyManager
 {
@@ -47,6 +50,11 @@ namespace ChatGPTProxyManager
         private Ellipse _dotApp, _dotPort, _dotSysProxy, _dotTun, _dotEnv, _dotShortcut, _dotRunning;
         private bool _busy;
         private bool _backdropApplied;
+        private Window _antigravityWindow;
+        private Forms.NotifyIcon _trayIcon;
+        private Forms.ContextMenuStrip _trayMenu;
+        private System.Drawing.Icon _trayImage;
+        private bool _exitRequested;
 
         private ThemeMode _themeMode = ThemeMode.Light;
         private bool _isLight = true;
@@ -76,6 +84,7 @@ namespace ChatGPTProxyManager
             if (!string.IsNullOrEmpty(startupWarning))
                 LogBus.Write("启动被阻止：" + startupWarning, LogKind.Warn);
             LogBus.Entry += OnLogEntry;
+            _window.Closing += OnWindowClosing;
             _window.Closed += OnWindowClosed;
             _window.Loaded += OnWindowLoaded;
         }
@@ -213,6 +222,7 @@ namespace ChatGPTProxyManager
         {
             _btnMin.Click += delegate { _window.WindowState = WindowState.Minimized; };
             _btnClose.Click += delegate { _window.Close(); };
+            Find<Button>("BtnAntigravity").Click += OnAntigravityClick;
             _titleBar.MouseLeftButtonDown += OnTitleBarMouseDown;
             _btnRefresh.Click += OnRefreshClick;
             _btnTest.Click += OnTestClick;
@@ -370,6 +380,7 @@ namespace ChatGPTProxyManager
 
         private void OnWindowLoaded(object sender, RoutedEventArgs e)
         {
+            if (_trayIcon == null) InitializeTray();
             ApplyBackdrop();
             PlayIntroAnimation();
             StartDetect();
@@ -377,10 +388,87 @@ namespace ChatGPTProxyManager
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            DisposeTray();
             LogBus.Entry -= OnLogEntry;
             try { Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged; }
             catch { }
             try { ReadSettingsFromUi(); } catch { }
+        }
+
+        private void OnAntigravityClick(object sender, RoutedEventArgs e)
+        {
+            if (_antigravityWindow == null)
+            {
+                _antigravityWindow = new AntigravityWindow(_window).Window;
+                _antigravityWindow.Closed += delegate { _antigravityWindow = null; };
+            }
+            _antigravityWindow.Show();
+            _antigravityWindow.Activate();
+        }
+
+        private void InitializeTray()
+        {
+            try
+            {
+                _trayImage = System.Drawing.Icon.ExtractAssociatedIcon(Paths.ExePath);
+                _trayMenu = new Forms.ContextMenuStrip();
+                _trayMenu.Items.Add("打开管理器", null, delegate { OpenFromTray(); });
+                _trayMenu.Items.Add("退出管理器", null, delegate
+                {
+                    _exitRequested = true;
+                    _window.Dispatcher.BeginInvoke(new Action(_window.Close));
+                });
+                _trayIcon = new Forms.NotifyIcon
+                {
+                    Icon = _trayImage ?? System.Drawing.SystemIcons.Application,
+                    Text = AppConstants.ProductName,
+                    ContextMenuStrip = _trayMenu
+                };
+                _trayIcon.DoubleClick += delegate { OpenFromTray(); };
+                _trayIcon.Visible = true;
+                _btnClose.ToolTip = "隐藏到系统托盘";
+                AutomationProperties.SetName(_btnClose, "隐藏到系统托盘");
+            }
+            catch (Exception ex)
+            {
+                DisposeTray();
+                LogBus.Write("系统托盘初始化失败：" + ex.Message, LogKind.Warn);
+            }
+        }
+
+        private void OnWindowClosing(object sender, CancelEventArgs e)
+        {
+            if (_exitRequested || _trayIcon == null) return;
+            e.Cancel = true;
+            _window.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_exitRequested || _trayIcon == null) return;
+                try { ReadSettingsFromUi(); } catch { }
+                if (_antigravityWindow != null) _antigravityWindow.Hide();
+                _window.Hide();
+            }));
+        }
+
+        private void OpenFromTray()
+        {
+            if (_exitRequested) return;
+            _window.Show();
+            if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+            _window.Activate();
+        }
+
+        private void DisposeTray()
+        {
+            if (_trayIcon != null)
+            {
+                _trayIcon.Visible = false;
+                _trayIcon.Dispose();
+                _trayIcon = null;
+            }
+            if (_trayMenu != null) _trayMenu.Dispose();
+            if (_trayImage != null) _trayImage.Dispose();
+            _trayMenu = null;
+            _trayImage = null;
         }
 
         // ================= 视觉 =================
