@@ -216,11 +216,16 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Bd" CornerRadius="6" Padding="8,3,8,4" Background="Transparent" />
+            <Border x:Name="Bd" CornerRadius="6" Padding="8,3,8,4" Background="Transparent">
+              <ContentPresenter x:Name="LinkLabel" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource OverlaySubtle}" />
                 <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.5" />
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -429,7 +434,7 @@
             <Button x:Name="BtnMin" Style="{StaticResource CaptionButton}" ToolTip="最小化" AutomationProperties.Name="最小化">
               <Path Data="M0,0 L11,0" Stroke="{DynamicResource TextSecondary}" StrokeThickness="1.4" />
             </Button>
-            <Button x:Name="BtnClose" Style="{StaticResource CaptionCloseButton}" ToolTip="隐藏到系统托盘" AutomationProperties.Name="隐藏到系统托盘"
+            <Button x:Name="BtnClose" Style="{StaticResource CaptionCloseButton}" ToolTip="关闭" AutomationProperties.Name="关闭"
                     Foreground="{DynamicResource TextPrimary}">
               <Path Data="M0,0 L10,10 M10,0 L0,10" Stroke="{DynamicResource TextSecondary}" StrokeThickness="1.4" />
             </Button>
@@ -586,9 +591,9 @@
                         <RowDefinition Height="*" />
                       </Grid.RowDefinitions>
                       <Grid>
-                        <TextBlock Text="环境检测" Style="{StaticResource CardTitle}" />
+                        <TextBlock Text="环境检测" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
                         <Button x:Name="BtnRefresh" HorizontalAlignment="Right" Style="{StaticResource LinkButton}"
-                                Content="重新检测" Margin="0,-4,0,0" />
+                                Content="重新检测" />
                       </Grid>
                       <StackPanel x:Name="DetList" Grid.Row="1" Margin="0,12,0,0" VerticalAlignment="Top" />
                     </Grid>
@@ -666,10 +671,10 @@
               <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <Grid>
-              <TextBlock Text="运行日志" Style="{StaticResource CardTitle}" />
+              <TextBlock Text="运行日志" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="BtnCopyLog" Style="{StaticResource LinkButton}" Content="复制" Margin="0,-5,0,0" />
-                <Button x:Name="BtnClearLog" Style="{StaticResource LinkButton}" Content="清空" Margin="12,-5,0,0" />
+                <Button x:Name="BtnCopyLog" Style="{StaticResource LinkButton}" Content="复制" />
+                <Button x:Name="BtnClearLog" Style="{StaticResource LinkButton}" Content="清空" Margin="4,0,0,0" />
               </StackPanel>
             </Grid>
             <ListBox x:Name="LogList" Grid.Row="1" Margin="0,8,6,0" Background="Transparent" BorderThickness="0"
@@ -691,6 +696,18 @@
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
+            <TextBlock Grid.Row="1" Text="暂无日志" Margin="2,16,0,0" IsHitTestVisible="False">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource Muted}">
+                  <Setter Property="Visibility" Value="Collapsed" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding HasItems, ElementName=LogList}" Value="False">
+                      <Setter Property="Visibility" Value="Visible" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
           </Grid>
         </Border>
 
