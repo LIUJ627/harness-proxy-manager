@@ -17,7 +17,7 @@ jobs:
       - name: Check out the Antigravity feature
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 0279d175406baab1392e633b5684cd1bda38f2c5
+          ref: f32322d47d165420c355470830003cc18e772a25
           persist-credentials: false
 
       - name: Compile the desktop manager
@@ -80,6 +80,14 @@ jobs:
                           [System.Windows.Rect]::new(0, 0, $launch.ActualWidth, $launch.ActualHeight))
                       if ($launch.ActualHeight -lt 36 -or $bounds.Right -gt 860 -or $bounds.Bottom -gt 640) {
                           throw "Launch button is clipped for $($view.Name)"
+                      }
+                      $secondaryActions = @('BtnCopyLog', 'BtnClearLog')
+                      if ($view.Name -eq 'chatgpt') { $secondaryActions += 'BtnRefresh' }
+                      foreach ($name in $secondaryActions) {
+                          $button = $window.FindName($name)
+                          [void]$button.ApplyTemplate()
+                          $label = $button.Template.FindName('LinkLabel', $button)
+                          if ($null -eq $label -or $label.ActualWidth -lt 8) { throw "Missing label for $name" }
                       }
                       Set-Viewport $root 1040 786
                       $bitmap = [System.Windows.Media.Imaging.RenderTargetBitmap]::new(1040, 786, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
