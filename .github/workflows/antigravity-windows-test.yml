@@ -17,33 +17,85 @@ jobs:
       - name: Check out the Antigravity feature
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 68bdad4feefaa4c261bcd117869cb778c18cb2fa
+          ref: 0279d175406baab1392e633b5684cd1bda38f2c5
           persist-credentials: false
 
       - name: Compile the desktop manager
         shell: powershell
         run: .\build\build.ps1
 
-      - name: Check embedded windows and write checksum
+      - name: Exercise both app pages and render previews
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $exe = Get-Item -LiteralPath .\dist\ChatGPTProxyManager.exe
-          Add-Type -AssemblyName PresentationFramework
-          $assembly = [System.Reflection.Assembly]::LoadFrom($exe.FullName)
-          foreach ($name in @('MainWindow.xaml', 'AntigravityWindow.xaml')) {
-              $stream = $assembly.GetManifestResourceStream($name)
-              if ($null -eq $stream) { throw "Missing embedded resource $name" }
-              try {
-                  $window = [System.Windows.Markup.XamlReader]::Load($stream)
-                  if ($window -isnot [System.Windows.Window]) { throw "Invalid window $name" }
-                  $window.Close()
-              } finally {
-                  $stream.Dispose()
-              }
-          }
+          if ($exe.VersionInfo.ProductName -ne 'Harness Proxy Manager') { throw 'Unexpected product name' }
           $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($exe.Name)" | Set-Content -LiteralPath .\dist\SHA256.txt -Encoding ascii
+
+          Add-Type -AssemblyName PresentationFramework
+          $app = [System.Windows.Application]::new()
+          $app.ShutdownMode = 'OnExplicitShutdown'
+          $assembly = [System.Reflection.Assembly]::LoadFrom($exe.FullName)
+          $settingsType = $assembly.GetType('ChatGPTProxyManager.Settings', $true)
+          $controllerType = $assembly.GetType('ChatGPTProxyManager.MainWindowController', $true)
+          $ctor = $controllerType.GetConstructor([Type[]]@($settingsType, [string]))
+          $views = @(
+              @{ Name = 'chatgpt'; Tab = 'ChatGptTab'; Page = 'ChatGptPage'; Other = 'AntigravityPage'; Launch = 'BtnLaunch' }
+              @{ Name = 'antigravity'; Tab = 'AntigravityTab'; Page = 'AntigravityPage'; Other = 'ChatGptPage'; Launch = 'AntigravityLaunch' }
+          )
+          $previewDir = New-Item -Path .\dist\previews -ItemType Directory -Force
+
+          function Set-Viewport($root, [int]$width, [int]$height) {
+              $root.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+              $root.Measure([System.Windows.Size]::new($width, $height))
+              $root.Arrange([System.Windows.Rect]::new(0, 0, $width, $height))
+              $root.UpdateLayout()
+          }
+
+          foreach ($theme in @('light', 'dark')) {
+              $settings = [Activator]::CreateInstance($settingsType, $true)
+              $settingsType.GetField('Theme').SetValue($settings, $theme)
+              $controller = $ctor.Invoke([object[]]@($settings, ''))
+              $window = $controllerType.GetProperty('Window').GetValue($controller, $null)
+              try {
+                  if ($window.Title -ne 'Harness Proxy Manager') { throw 'Unexpected window title' }
+                  $root = $window.Content
+                  $chat = $window.FindName('ChatGptTab')
+                  $agi = $window.FindName('AntigravityTab')
+                  if (!$chat.IsChecked -or $agi.IsChecked) { throw 'Unexpected default app tab' }
+                  if ($window.FindName('AntigravityProxyAddress').Text -ne '127.0.0.1:7890') { throw 'Antigravity proxy default changed' }
+
+                  foreach ($view in $views) {
+                      $window.FindName($view.Tab).IsChecked = $true
+                      Set-Viewport $root 860 640
+                      if ($window.FindName($view.Page).Visibility -ne 'Visible' -or $window.FindName($view.Other).Visibility -ne 'Collapsed') {
+                          throw "Page did not switch to $($view.Name)"
+                      }
+                      if ($chat.ActualWidth -lt 250 -or [Math]::Abs($chat.ActualWidth - $agi.ActualWidth) -gt 1) {
+                          throw 'Tabs are not visible and equally sized at the minimum width'
+                      }
+                      $launch = $window.FindName($view.Launch)
+                      $bounds = $launch.TransformToAncestor($root).TransformBounds(
+                          [System.Windows.Rect]::new(0, 0, $launch.ActualWidth, $launch.ActualHeight))
+                      if ($launch.ActualHeight -lt 36 -or $bounds.Right -gt 860 -or $bounds.Bottom -gt 640) {
+                          throw "Launch button is clipped for $($view.Name)"
+                      }
+                      Set-Viewport $root 1040 786
+                      $bitmap = [System.Windows.Media.Imaging.RenderTargetBitmap]::new(1040, 786, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+                      $bitmap.Render($root)
+                      $encoder = [System.Windows.Media.Imaging.PngBitmapEncoder]::new()
+                      $encoder.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+                      $file = Join-Path $previewDir.FullName "$($view.Name)-$theme.png"
+                      $stream = [IO.File]::Create($file)
+                      try { $encoder.Save($stream) } finally { $stream.Dispose() }
+                      Write-Host "Verified $($view.Name) in $theme theme and saved its preview."
+                  }
+              } finally {
+                  $window.Close()
+              }
+          }
+          $app.Shutdown()
 
       - name: Upload Windows test ZIP
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -52,5 +104,13 @@ jobs:
           path: |
             dist/ChatGPTProxyManager.exe
             dist/SHA256.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload interface previews
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: harness-proxy-manager-ui-previews
+          path: dist/previews/*.png
           if-no-files-found: error
           retention-days: 14
