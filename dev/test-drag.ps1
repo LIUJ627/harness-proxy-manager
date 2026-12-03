@@ -1,6 +1,7 @@
 ﻿# Drag test: activate the target window, then simulate a mouse drag on its title bar.
 param([Parameter(Mandatory = $true)][string]$ProcessName)
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type @"
 using System;
 using System.Text;
@@ -66,12 +67,15 @@ $hwnd = [DragHelper]::Found[0]
 Start-Sleep -Milliseconds 800
 $before = New-Object DragHelper+RECT
 [void][DragHelper]::GetWindowRect($hwnd, [ref]$before)
+$workArea = [System.Windows.Forms.Screen]::FromHandle($hwnd).WorkingArea
 $cx = [int](($before.Left + $before.Right) / 2)
 $cy = $before.Top + 27
 Write-Output ("target  : " + [DragHelper]::Describe($hwnd))
 Write-Output ("foreground: " + [DragHelper]::Describe([DragHelper]::GetForegroundWindow()))
 Write-Output ("before  : " + $before.Left + "," + $before.Top + " " + ($before.Right - $before.Left) + "x" + ($before.Bottom - $before.Top))
-[DragHelper]::Drag($cx, $cy, $cx + 140, $cy + 70)
+$toX = [Math]::Min($cx + 140, $workArea.Right - 1)
+$toY = [Math]::Min($cy + 70, $workArea.Bottom - 1)
+[DragHelper]::Drag($cx, $cy, $toX, $toY)
 $after = New-Object DragHelper+RECT
 [void][DragHelper]::GetWindowRect($hwnd, [ref]$after)
 Write-Output ("after   : " + $after.Left + "," + $after.Top + " " + ($after.Right - $after.Left) + "x" + ($after.Bottom - $after.Top))
@@ -83,12 +87,14 @@ $verdict = "DRAG FAILED"
 if ($dx -ne 0 -or $dy -ne 0) { $verdict = "DRAG OK" }
 Write-Output ("moved   : dx=" + $dx + " dy=" + $dy + " -> " + $verdict)
 
-# ---- 缩放测试：拖动右下角边框 ----
-[void][DragHelper]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x3)
+# Return to the starting position so the resize handle remains on-screen after a drag.
+[void][DragHelper]::SetWindowPos($hwnd, [IntPtr](-1), $before.Left, $before.Top, 0, 0, 0x1)
 Start-Sleep -Milliseconds 400
 $r0 = New-Object DragHelper+RECT
 [void][DragHelper]::GetWindowRect($hwnd, [ref]$r0)
-[DragHelper]::Drag($r0.Right - 3, $r0.Bottom - 3, $r0.Right + 90, $r0.Bottom + 70)
+$resizeX = if ($r0.Right + 90 -lt $workArea.Right) { $r0.Right + 90 } else { $r0.Right - 65 }
+$resizeY = if ($r0.Bottom + 70 -lt $workArea.Bottom) { $r0.Bottom + 70 } else { $r0.Bottom - 45 }
+[DragHelper]::Drag($r0.Right - 3, $r0.Bottom - 3, $resizeX, $resizeY)
 $r1 = New-Object DragHelper+RECT
 [void][DragHelper]::GetWindowRect($hwnd, [ref]$r1)
 [void][DragHelper]::SetWindowPos($hwnd, [IntPtr](-2), 0, 0, 0, 0, 0x3)
@@ -97,3 +103,4 @@ $dh = ($r1.Bottom - $r1.Top) - ($r0.Bottom - $r0.Top)
 $resizeVerdict = "RESIZE FAILED"
 if ($dw -ne 0 -or $dh -ne 0) { $resizeVerdict = "RESIZE OK" }
 Write-Output ("resized : dw=" + $dw + " dh=" + $dh + " -> " + $resizeVerdict)
+if ($verdict -ne "DRAG OK" -or $resizeVerdict -ne "RESIZE OK") { exit 1 }

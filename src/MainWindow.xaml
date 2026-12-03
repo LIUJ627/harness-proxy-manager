@@ -445,7 +445,8 @@
                             HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                      <TextBlock Text="{Binding Name}" Style="{StaticResource CardTitle}" FontSize="15" />
+                      <TextBlock Text="{Binding Name}" Style="{StaticResource CardTitle}" FontSize="15"
+                                 TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
                       <TextBlock Text="{Binding Endpoint}" ToolTip="{Binding Endpoint}" TextTrimming="CharacterEllipsis"
                                  Margin="0,2,0,0" FontFamily="Cascadia Mono, Consolas" FontSize="11"
                                  Foreground="{DynamicResource TextSecondary}" />
