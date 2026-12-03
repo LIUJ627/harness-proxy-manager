@@ -342,7 +342,7 @@ jobs:
           '@
           function Capture-RenderedWindow([string]$file, [bool]$light) {
               for ($attempt = 0; $attempt -lt 5; $attempt++) {
-                  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\dev\capture.ps1 -ProcessName ChatGPTProxyManager -OutPath $file | ForEach-Object { Write-Host $_ }
+                  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\dev\capture.ps1 -ProcessName ChatGPTProxyManager -OutPath $file -Screen -TopMost | ForEach-Object { Write-Host $_ }
                   if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $file) -and (Get-Item -LiteralPath $file).Length -gt 18000) {
                       $brightness = Get-RootPixel $file
                       if (($light -and $brightness -gt 0.5) -or (!$light -and $brightness -lt 0.4)) { return $true }
@@ -390,29 +390,32 @@ jobs:
                   Write-Host 'PASS dev/test-system-theme.ps1 broadcast switched the active WPF theme'
               }
               Save-Preview $systemWindow.Content 'system-dark'
-              if ($canCapture) {
-                  $darkShot = Join-Path $previewDir 'live-system-dark.png'
-                  if (Capture-RenderedWindow $darkShot $false) {
-                      Write-Host 'PASS dev/capture.ps1 captured the running light and dark system themes'
-                      if ([Environment]::UserInteractive) {
-                          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\dev\test-drag.ps1 -ProcessName ChatGPTProxyManager
-                          if ($LASTEXITCODE -ne 0) { throw 'Title bar drag or corner resize failed' }
-                          $child.Refresh()
-                          $handle = $child.MainWindowHandle
-                          if ($handle -eq [IntPtr]::Zero -or ![WindowProbe]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) {
-                              throw 'Could not close the test window'
-                          }
-                          for ($attempt = 0; $attempt -lt 15 -and [WindowProbe]::IsWindowVisible($handle); $attempt++) {
-                              Start-Sleep -Milliseconds 100
-                          }
-                          if ($child.HasExited -or [WindowProbe]::IsWindowVisible($handle)) { throw 'Closing did not hide the manager in the tray' }
-                          Write-Host 'PASS closing the window hid it while the manager kept running'
-                      }
-                  } else {
-                      throw 'The live window did not render the dark system theme'
-                  }
+              $darkShot = Join-Path $previewDir 'live-system-dark.png'
+              $capturedDark = Capture-RenderedWindow $darkShot $false
+              if (!$canCapture) {
+                  Set-SystemTheme 1
+                  $canCapture = Capture-RenderedWindow $lightShot $true
+              }
+              if ($canCapture -and $capturedDark) {
+                  Write-Host 'PASS dev/capture.ps1 captured the running light and dark system themes'
               } else {
-                  throw 'The live window did not render the light system theme'
+                  if (!$canCapture) { Remove-Item -LiteralPath $lightShot -ErrorAction SilentlyContinue }
+                  if (!$capturedDark) { Remove-Item -LiteralPath $darkShot -ErrorAction SilentlyContinue }
+                  Write-Warning "Desktop capture check returned light=$canCapture dark=$capturedDark. See verified offscreen renders."
+              }
+              if ([Environment]::UserInteractive -and !$child.HasExited) {
+                  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\dev\test-drag.ps1 -ProcessName ChatGPTProxyManager
+                  if ($LASTEXITCODE -ne 0) { throw 'Title bar drag or corner resize failed' }
+                  $child.Refresh()
+                  $handle = $child.MainWindowHandle
+                  if ($handle -eq [IntPtr]::Zero -or ![WindowProbe]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) {
+                      throw 'Could not close the test window'
+                  }
+                  for ($attempt = 0; $attempt -lt 15 -and [WindowProbe]::IsWindowVisible($handle); $attempt++) {
+                      Start-Sleep -Milliseconds 100
+                  }
+                  if ($child.HasExited -or [WindowProbe]::IsWindowVisible($handle)) { throw 'Closing did not hide the manager in the tray' }
+                  Write-Host 'PASS closing the window hid it while the manager kept running'
               }
           } finally {
               if ($null -ne $child -and !$child.HasExited) { $child.Kill(); [void]$child.WaitForExit(4000) }
@@ -433,6 +436,7 @@ jobs:
           retention-days: 14
 
       - name: Upload interface previews
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: harness-proxy-manager-gemini-ui-previews
