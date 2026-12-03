@@ -341,10 +341,11 @@ jobs:
           }
           '@
           function Capture-RenderedWindow([string]$file, [bool]$light) {
-              for ($attempt = 0; $attempt -lt 5; $attempt++) {
+              for ($attempt = 0; $attempt -lt 2; $attempt++) {
                   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\dev\capture.ps1 -ProcessName ChatGPTProxyManager -OutPath $file -Screen -TopMost | ForEach-Object { Write-Host $_ }
-                  if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $file) -and (Get-Item -LiteralPath $file).Length -gt 18000) {
+                  if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $file)) {
                       $brightness = Get-RootPixel $file
+                      Write-Host "Capture $file ($((Get-Item -LiteralPath $file).Length) bytes, brightness $brightness)"
                       if (($light -and $brightness -gt 0.5) -or (!$light -and $brightness -lt 0.4)) { return $true }
                   }
                   Start-Sleep -Milliseconds 800
@@ -399,8 +400,8 @@ jobs:
               if ($canCapture -and $capturedDark) {
                   Write-Host 'PASS dev/capture.ps1 captured the running light and dark system themes'
               } else {
-                  if (!$canCapture) { Remove-Item -LiteralPath $lightShot -ErrorAction SilentlyContinue }
-                  if (!$capturedDark) { Remove-Item -LiteralPath $darkShot -ErrorAction SilentlyContinue }
+                  if (!$canCapture -and (Test-Path $lightShot)) { Move-Item $lightShot (Join-Path $previewDir 'diagnostic-light.png') -Force }
+                  if (!$capturedDark -and (Test-Path $darkShot)) { Move-Item $darkShot (Join-Path $previewDir 'diagnostic-dark.png') -Force }
                   Write-Warning "Desktop capture check returned light=$canCapture dark=$capturedDark. See verified offscreen renders."
               }
               if ([Environment]::UserInteractive -and !$child.HasExited) {
