@@ -70,6 +70,13 @@ namespace ChatGPTProxyManager
                 return 0;
             }
 
+            foreach (TargetDefinition target in TargetApps.All)
+            {
+                if (target.LaunchArgument != null &&
+                    Array.Exists(args, arg => string.Equals(arg, target.LaunchArgument, StringComparison.OrdinalIgnoreCase)))
+                    return RunExternalTarget(target);
+            }
+
             // 命令行模式（便于脚本调用与自动化验证）
             if (enableMode)
             {
@@ -111,6 +118,23 @@ namespace ChatGPTProxyManager
                 return RunManager(settings, error);
             }
             return RunManager(settings, null);
+        }
+
+        private static int RunExternalTarget(TargetDefinition target)
+        {
+            try
+            {
+                TargetProfile profile = TargetProfile.Load(target);
+                Uri proxy = ProxyEndpoint.Parse(profile.ProxyAddress);
+                int pid = profile.Start(proxy);
+                LogBus.Write(target.Name + " 已启动 · PID " + pid + " · " + proxy.Authority, LogKind.Success);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                LogBus.Write(target.Name + " 启动失败：" + ex.GetBaseException().Message, LogKind.Error);
+                return 1;
+            }
         }
 
         /// <summary>返回 null 表示已成功启动（或已在运行并切到前台），否则返回错误说明</summary>

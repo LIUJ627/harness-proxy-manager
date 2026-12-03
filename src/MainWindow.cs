@@ -29,6 +29,7 @@ namespace ChatGPTProxyManager
         private readonly Settings _settings;
         private readonly ObservableCollection<LogEntry> _logItems = new ObservableCollection<LogEntry>();
         private readonly Window _window;
+        private readonly AppDashboard _dashboard;
 
         private TextBlock _heroTitle, _heroSubtitle;
         private Ellipse _heroDisc;
@@ -77,7 +78,8 @@ namespace ChatGPTProxyManager
             ApplyTheme();          // 先装主题字典，后面的 Resource() 才有值
             BindControls();
             WireEvents();
-            new AntigravityPanel(_window);
+            _dashboard = new AppDashboard(_window, settings,
+                delegate { OnLaunchClick(_btnLaunch, null); }, NotifyTrayError);
             ApplyBackdrop();
             LoadHistory();
             if (!string.IsNullOrEmpty(startupWarning))
@@ -370,6 +372,7 @@ namespace ChatGPTProxyManager
         private void OnWindowLoaded(object sender, RoutedEventArgs e)
         {
             if (_trayIcon == null) InitializeTray();
+            _dashboard.Start();
             ApplyBackdrop();
             PlayIntroAnimation();
             StartDetect();
@@ -377,6 +380,7 @@ namespace ChatGPTProxyManager
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            _dashboard.Stop();
             DisposeTray();
             LogBus.Entry -= OnLogEntry;
             try { Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged; }
@@ -391,6 +395,9 @@ namespace ChatGPTProxyManager
                 _trayImage = System.Drawing.Icon.ExtractAssociatedIcon(Paths.ExePath);
                 _trayMenu = new Forms.ContextMenuStrip();
                 _trayMenu.Items.Add("打开管理器", null, delegate { OpenFromTray(); });
+                _trayMenu.Items.Add(new Forms.ToolStripSeparator());
+                _dashboard.AddTrayActions(_trayMenu);
+                _trayMenu.Items.Add(new Forms.ToolStripSeparator());
                 _trayMenu.Items.Add("退出管理器", null, delegate
                 {
                     _exitRequested = true;
@@ -432,6 +439,12 @@ namespace ChatGPTProxyManager
             _window.Show();
             if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
             _window.Activate();
+        }
+
+        private void NotifyTrayError(string message)
+        {
+            if (_trayIcon != null)
+                _trayIcon.ShowBalloonTip(4000, AppConstants.ProductName, message, Forms.ToolTipIcon.Warning);
         }
 
         private void DisposeTray()
@@ -530,6 +543,7 @@ namespace ChatGPTProxyManager
         private void SetBusy(bool busy, string status)
         {
             _busy = busy;
+            if (_dashboard != null) _dashboard.SetChatGptBusy(busy);
             _busyRing.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             if (busy)
             {
@@ -794,8 +808,10 @@ namespace ChatGPTProxyManager
 
             string host = _settings.ProxyHost;
             int port = _settings.ProxyPort;
+            string endpoint = _settings.Endpoint;
             var task = Task.Factory.StartNew(delegate { return ProxyTester.Test(host, port); });
             ProxyTestResult result = await task;
+            _dashboard.SetChatGptProbe(endpoint, result);
 
             if (result.ConnectOk)
             {
@@ -848,7 +864,9 @@ namespace ChatGPTProxyManager
             if (error != null)
             {
                 Log("启动失败：" + error, LogKind.Error);
-                MessageBox.Show(_window, error, AppConstants.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+                if (_window.IsVisible)
+                    MessageBox.Show(_window, error, AppConstants.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+                else NotifyTrayError(error);
                 SetBusy(false, "启动失败");
             }
             else

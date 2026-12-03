@@ -10,13 +10,16 @@
   <SolidColorBrush x:Key="OnAccentText" Color="#FFFFFFFF" />
 
   <!-- 容器：画布不透明且均匀，卡片用纯白 + 投影分层 -->
-  <SolidColorBrush x:Key="RootBg" Color="#FFF3F5F9" />
+  <SolidColorBrush x:Key="RootBg" Color="#FFF2F4F7" />
   <SolidColorBrush x:Key="RootBorderBrush" Color="#FFDCE1EA" />
   <SolidColorBrush x:Key="CardBg" Color="#FFFFFFFF" />
   <SolidColorBrush x:Key="CardBgSoft" Color="#FFF8FAFD" />
-  <SolidColorBrush x:Key="CardBorder" Color="#FFE8EBF2" />
+  <SolidColorBrush x:Key="CardBorder" Color="#FFDFE5ED" />
   <SolidColorBrush x:Key="AppTabHover" Color="#FFF1F5FC" />
   <SolidColorBrush x:Key="AppTabSelected" Color="#FFEAF1FF" />
+
+  <SolidColorBrush x:Key="AppIconBg" Color="#FFE8EFFC" />
+  <SolidColorBrush x:Key="FocusRing" Color="#FF2854A3" />
 
   <!-- 叠加层与描边 -->
   <SolidColorBrush x:Key="OverlayFaint" Color="#FFF1F4F9" />

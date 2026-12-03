@@ -11,15 +11,18 @@
 
   <!-- 容器：画布带极轻微的纵向渐变（水平方向均匀，不会出现局部色块） -->
   <LinearGradientBrush x:Key="RootBg" StartPoint="0,0" EndPoint="0,1">
-    <GradientStop Color="#DE161C28" Offset="0" />
-    <GradientStop Color="#D60C111B" Offset="1" />
+    <GradientStop Color="#E2252A33" Offset="0" />
+    <GradientStop Color="#E01C222A" Offset="1" />
   </LinearGradientBrush>
   <SolidColorBrush x:Key="RootBorderBrush" Color="#1CFFFFFF" />
-  <SolidColorBrush x:Key="CardBg" Color="#14FFFFFF" />
+  <SolidColorBrush x:Key="CardBg" Color="#FF292F39" />
   <SolidColorBrush x:Key="CardBgSoft" Color="#0BFFFFFF" />
-  <SolidColorBrush x:Key="CardBorder" Color="#1BFFFFFF" />
+  <SolidColorBrush x:Key="CardBorder" Color="#FF3B4654" />
   <SolidColorBrush x:Key="AppTabHover" Color="#FF252F40" />
-  <SolidColorBrush x:Key="AppTabSelected" Color="#FF202C46" />
+  <SolidColorBrush x:Key="AppTabSelected" Color="#FF27374E" />
+
+  <SolidColorBrush x:Key="AppIconBg" Color="#FF354363" />
+  <SolidColorBrush x:Key="FocusRing" Color="#FFB2CEFF" />
 
   <!-- 叠加层与描边 -->
   <SolidColorBrush x:Key="OverlayFaint" Color="#12FFFFFF" />
@@ -68,9 +71,9 @@
     <GradientStop Color="#8B5CF6" Offset="1" />
   </LinearGradientBrush>
   <LinearGradientBrush x:Key="FallbackGradient" StartPoint="0,0" EndPoint="0.9,1">
-    <GradientStop Color="#0C0F16" Offset="0" />
+    <GradientStop Color="#20262F" Offset="0" />
     <GradientStop Color="#111726" Offset="0.55" />
-    <GradientStop Color="#0D1220" Offset="1" />
+    <GradientStop Color="#192029" Offset="1" />
   </LinearGradientBrush>
   
   <!-- 深色下投影很轻，仅让卡片与背景略微分离 -->

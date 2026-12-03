@@ -2,7 +2,7 @@
 
 **中文** | [English](README.en.md)
 
-**在同一个 Windows 窗口管理 ChatGPT 和 Antigravity 的代理设置与启动。**
+**在同一个 Windows 窗口管理 ChatGPT、Antigravity 和 Gemini 的代理设置与启动。**
 
 Windows 版使用 C# / WPF，并生成单个可执行文件。macOS 目录包含面向 ChatGPT 的原有 SwiftUI 应用。
 
@@ -104,18 +104,26 @@ ChatGPT 桌面版是 MSIX 打包应用（包名 `OpenAI.Codex`），内部同时
 > 首次运行 Windows SmartScreen 可能提示"未知发布者"（本程序未做代码签名）：
 > 点「更多信息」→「仍要运行」即可；介意的话可以按下方说明自行从源码构建。
 
-### Antigravity 与系统托盘（Windows）
+### 应用仪表板与托盘（Windows）
 
-在主窗口顶部选择与 **ChatGPT** 并列的 **Antigravity** 卡片，确认程序路径，或浏览选择 `Antigravity.exe`。代理默认是 `127.0.0.1:7890`，可以独立修改。点「启动 Antigravity」会把代理参数传给新进程，并保留本地回环地址直连。界面也可以检测代理端口和打开 Antigravity 的日志目录。
+顶部显示当前应用的代理监听地址、外部代理客户端的端口状态和 Windows 系统代理状态。三张应用卡分别显示运行状态、最近一次测试结果和延迟。直接点「启动」或选「配置」查看各自的设置。
 
-点击主窗口右上角的 **×** 会隐藏到系统托盘。双击托盘图标可以恢复窗口，右键选「退出管理器」可以退出。
+| 应用 | 代理与启动 | 探活 |
+| --- | --- | --- |
+| ChatGPT | 保留 MSIX / EXE 启动与一键快捷方式功能，默认 `127.0.0.1:7897` | HTTP CONNECT 到 `chatgpt.com:443` |
+| Antigravity | 自动找程序或手动选择 `Antigravity.exe`，默认 `127.0.0.1:7890` | 通过代理访问 `https://generativelanguage.googleapis.com/` |
+| Gemini | 默认查找 Edge 或 Chrome，也可在配置中选浏览器 EXE。默认代理为 `127.0.0.1:7890` | 通过代理访问 `https://gemini.google.com/` |
+
+Gemini 通过浏览器的 `--app`、`--proxy-server` 和独立 `--user-data-dir` 打开 Web 窗口。Edge 和 Chrome 各有自己的 Gemini 浏览器资料目录，登录状态保存在对应目录。若已运行的 Gemini 窗口还在用旧代理，关闭后再次启动以应用新地址。HTTPS 延迟包含隧道、TLS 和目标站点返回响应的时间，HTTP 状态码会同时显示。
+
+右上角 **×** 将管理器隐藏到托盘。右键托盘可以分别通过代理启动三个应用并查看运行状态。双击恢复主窗口。
 
 ### 系统要求
 
 - Windows 10 19041+ 或 Windows 11（x64）
 - .NET Framework 4.8 —— Windows 10 1903 之后与 Windows 11 **系统自带**，无需另外安装
 - 一个正在运行的本地代理客户端（Clash Verge / mihomo / sing-box / v2rayN 等，占一个本地 HTTP 混合端口即可）
-- 已安装 ChatGPT 桌面版（Microsoft Store 的 MSIX 应用，包名 `OpenAI.Codex`）
+- 使用对应功能时安装 ChatGPT 桌面版、Antigravity，或用于打开 Gemini 的 Edge / Chrome。
 
 ### 卸载 / 还原
 
@@ -206,6 +214,8 @@ ChatGPTProxyManager.exe --test       # 测试代理连通性（退出码 0 = 通
 ChatGPTProxyManager.exe --enable     # 一键开启
 ChatGPTProxyManager.exe --restore    # 一键还原
 ChatGPTProxyManager.exe --launch     # 静默带代理启动 ChatGPT（快捷方式使用）
+ChatGPTProxyManager.exe --launch-antigravity # 按保存的配置启动 Antigravity
+ChatGPTProxyManager.exe --launch-gemini      # 按保存的配置打开 Gemini Web 窗口
 ```
 
 ## 工作原理（给好奇的人）
@@ -234,6 +244,7 @@ src/
   Core.cs            检测、环境变量、快捷方式、COM 激活、代理测试、开启/还原、主题管理
   MainWindow.cs      界面控制（事件绑定、状态刷新、主题切换、动画）
   MainWindow.xaml    界面样式与布局（运行时加载）
+  TargetApps.cs      GeminiLauncher.cs      AppDashboard.cs
   ThemeLight.xaml    浅色调色板        ThemeDark.xaml   深色调色板
   Program.cs         入口与命令行开关
   app.manifest       逐显示器 DPI 感知、Win10/11 兼容声明

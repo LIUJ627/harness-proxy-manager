@@ -353,6 +353,22 @@ namespace ChatGPTProxyManager
             return false;
         }
 
+        public static string ModeLabel()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(KeyPath))
+                {
+                    if (key == null) return "系统代理 · 关";
+                    object enabled = key.GetValue("ProxyEnable");
+                    if (enabled != null && Convert.ToInt32(enabled) == 1) return "系统代理 · 开";
+                    string pac = key.GetValue("AutoConfigURL") as string;
+                    return string.IsNullOrWhiteSpace(pac) ? "系统代理 · 关" : "系统代理 · PAC";
+                }
+            }
+            catch { return "系统代理 · 未读取"; }
+        }
+
         /// <summary>记录“启动前系统代理本就是关着的”这一事实，供还原判断使用</summary>
         private static bool _wasOffWhenFrameOpened = true;
 

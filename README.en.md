@@ -2,7 +2,7 @@
 
 [中文](README.md) | **English**
 
-**Configure and launch ChatGPT and Antigravity from one Windows window.**
+**Configure and launch ChatGPT, Antigravity, and Gemini from one Windows window.**
 
 The Windows version builds as a single executable using C# and WPF. The macOS directory contains the original SwiftUI app for ChatGPT.
 
@@ -106,11 +106,19 @@ And MSIX packaged-app shortcuts **cannot carry launch arguments**. That is the r
 > "More info" → "Run anyway". If you prefer, build it yourself from source — the build is reproducible
 > from this repository.
 
-### Antigravity and the notification area (Windows)
+### App dashboard and notification area (Windows)
 
-Pick the **Antigravity** card alongside **ChatGPT** at the top of the main window. Confirm the detected path or browse for `Antigravity.exe`. Its proxy address defaults to `127.0.0.1:7890` and can be configured separately. The launch button passes the proxy settings to the new Antigravity process and keeps loopback traffic local. The window also provides a proxy-port check and opens the Antigravity log directory.
+The status bar shows the selected proxy endpoint, whether the external proxy port is listening, and the Windows system proxy state. The app cards show process status, the last connectivity result, and its latency. Use **Launch** on a card or open its own **Configure** panel.
 
-Click the main window's **×** to hide it in the notification area. Double-click the icon to reopen the manager or right-click it to exit.
+| App | Proxy and launch | Connectivity check |
+| --- | --- | --- |
+| ChatGPT | MSIX or EXE launch and desktop shortcuts, default `127.0.0.1:7897` | HTTP CONNECT to `chatgpt.com:443` |
+| Antigravity | Auto-detect or select `Antigravity.exe`, default `127.0.0.1:7890` | Proxied HTTPS to `https://generativelanguage.googleapis.com/` |
+| Gemini | Edge or Chrome with automatic detection or a custom executable path, default `127.0.0.1:7890` | Proxied HTTPS to `https://gemini.google.com/` |
+
+Gemini opens in a browser app window using `--app`, `--proxy-server`, and a separate `--user-data-dir` for each browser. Sign-ins are stored in that browser's Gemini profile. Close the Gemini window before applying a different proxy to an active profile. The HTTPS probe measures the tunnel, TLS handshake, and the time to receive the site's response and displays the HTTP status.
+
+Click **×** to hide the manager. The notification-area menu shows each app's status and provides a proxied launch action for each. Double-click the icon to reopen the window.
 
 ### Requirements
 
@@ -118,7 +126,7 @@ Click the main window's **×** to hide it in the notification area. Double-click
 - .NET Framework 4.8 — **included with** Windows 10 1903+ and Windows 11
 - A running local proxy client (Clash Verge / mihomo / sing-box / v2rayN …) listening on a local
   HTTP/mixed port
-- The ChatGPT desktop app installed (Microsoft Store MSIX package `OpenAI.Codex`)
+- Install ChatGPT, Antigravity, or Edge / Chrome for Gemini, according to the app you use.
 
 ### Uninstall / revert
 
@@ -169,6 +177,8 @@ ChatGPTProxyManager.exe --test       # test proxy connectivity (exit 0 = ok, 2 =
 ChatGPTProxyManager.exe --enable     # one-click enable
 ChatGPTProxyManager.exe --restore    # one-click restore
 ChatGPTProxyManager.exe --launch     # silently start ChatGPT proxied (used by shortcuts)
+ChatGPTProxyManager.exe --launch-antigravity # launch Antigravity with its saved profile
+ChatGPTProxyManager.exe --launch-gemini      # open the proxied Gemini web window
 ```
 
 ## How it works
@@ -200,6 +210,7 @@ src/
   Core.cs            detection, env vars, shortcuts, COM activation, proxy test, enable/restore, themes
   MainWindow.cs      UI controller (events, state refresh, theme switching, animations)
   MainWindow.xaml    layout & styles (loaded at runtime)
+  TargetApps.cs      GeminiLauncher.cs      AppDashboard.cs
   ThemeLight.xaml    light palette        ThemeDark.xaml   dark palette
   Program.cs         entry point and CLI switches
   app.manifest       per-monitor DPI awareness, Windows 10/11 compatibility
