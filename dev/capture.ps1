@@ -1,5 +1,5 @@
 ﻿# Screenshot helper (development-time visual check).
-# Modes: window = PrintWindow of the app window, screen = composited screen region (shows Mica).
+# Modes: window = PrintWindow of the app window, screen = composited screen region.
 param(
     [Parameter(Mandatory = $true)][string]$ProcessName,
     [Parameter(Mandatory = $true)][string]$OutPath,

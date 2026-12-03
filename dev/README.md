@@ -5,7 +5,7 @@
 
 | 脚本 | 用途 |
 | --- | --- |
-| `capture.ps1` | 截取指定进程的窗口：`-Screen` 抓真实屏幕合成结果（可看到 Mica），默认用 `PrintWindow` 只抓窗口内容 |
+| `capture.ps1` | 默认用 `PrintWindow` 截取指定应用窗口，`-Screen` 截取屏幕上实际显示的窗口区域 |
 | `crop.ps1` | 裁剪并放大截图，便于逐像素检查 UI 细节 |
 | `compose.ps1` | 把多张截图横向拼成一张（README 里的浅/深色对比图就是这么生成的） |
 | `click.ps1` | 在指定窗口的相对坐标上模拟一次点击（用于验证按钮事件） |
@@ -18,9 +18,8 @@
 # 抓当前浅色主题的窗口内容
 powershell -ExecutionPolicy Bypass -File dev\capture.ps1 -ProcessName ChatGPTProxyManager -OutPath dev\shot.png
 
-# 抓真实屏幕合成结果（含 Mica 材质），并临时置顶避免被遮挡
+# 截取屏幕上显示的窗口，并临时置顶避免被遮挡
 powershell -ExecutionPolicy Bypass -File dev\capture.ps1 -ProcessName ChatGPTProxyManager -OutPath dev\shot-screen.png -Screen -TopMost
 ```
 
-> 调试界面时，"像素级抽查"比肉眼更可靠：`capture.ps1` 抓到的 `PrintWindow` 结果不包含 DWM 圆角与 Mica，
-> 涉及背景/材质一致性判断时请用 `-Screen` 抓真实合成结果。
+> 使用 `-Screen` 检查实机渲染和 DWM 圆角等合成效果。

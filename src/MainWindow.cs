@@ -42,13 +42,11 @@ namespace ChatGPTProxyManager
         private ListBox _logList;
         private Grid _busyRing;
         private RotateTransform _busyRotate;
-        private Border _fallbackBg, _rootBorder;
         private Grid _titleBar;
 
         private TextBlock _detApp, _detPort, _detSysProxy, _detTun, _detEnv, _detShortcut, _detRunning;
         private Ellipse _dotApp, _dotPort, _dotSysProxy, _dotTun, _dotEnv, _dotShortcut, _dotRunning;
         private bool _busy;
-        private bool _backdropApplied;
         private Forms.NotifyIcon _trayIcon;
         private Forms.ContextMenuStrip _trayMenu;
         private System.Drawing.Icon _trayImage;
@@ -81,7 +79,6 @@ namespace ChatGPTProxyManager
             WireEvents();
             _dashboard = new AppDashboard(_window, settings,
                 delegate { OnLaunchClick(_btnLaunch, null); }, NotifyTrayError);
-            ApplyBackdrop();
             LoadHistory();
             if (!string.IsNullOrEmpty(startupWarning))
                 LogBus.Write("启动被阻止：" + startupWarning, LogKind.Warn);
@@ -149,8 +146,6 @@ namespace ChatGPTProxyManager
             _logList = Find<ListBox>("LogList");
             _busyRing = Find<Grid>("BusyRing");
             _busyRotate = Find<RotateTransform>("BusyRotate");
-            _fallbackBg = Find<Border>("FallbackBg");
-            _rootBorder = Find<Border>("RootBorder");
             _titleBar = Find<Grid>("TitleBar");
             _btnThemeLight = Find<ToggleButton>("BtnThemeLight");
             _btnThemeDark = Find<ToggleButton>("BtnThemeDark");
@@ -386,8 +381,7 @@ namespace ChatGPTProxyManager
         {
             if (_trayIcon == null) InitializeTray();
             _dashboard.Start();
-            ApplyBackdrop();
-            PlayIntroAnimation();
+            ApplyWindowAppearance();
             StartDetect();
         }
 
@@ -475,48 +469,19 @@ namespace ChatGPTProxyManager
         }
 
         // ================= 视觉 =================
-        private void PlayIntroAnimation()
+        private void ApplyWindowAppearance()
         {
-            _window.Opacity = 0;
-            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(280));
-            fade.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
-            _window.BeginAnimation(UIElement.OpacityProperty, fade);
-
-            var shift = new TranslateTransform(0, 12);
-            _rootBorder.RenderTransform = shift;
-            var move = new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(360));
-            move.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
-            shift.BeginAnimation(TranslateTransform.YProperty, move);
-        }
-
-        private void ApplyBackdrop()
-        {
-            if (_backdropApplied) return;
-            _backdropApplied = true;
             try
             {
                 IntPtr hwnd = new WindowInteropHelper(_window).Handle;
-                if (hwnd == IntPtr.Zero) { _backdropApplied = false; return; }
-                UpdateWindowDarkMode(hwnd);                                      // 边框明暗跟随主题
+                if (hwnd == IntPtr.Zero) return;
+                UpdateWindowDarkMode(hwnd);
                 int corner = 2;
-                Native.DwmSetWindowAttribute(hwnd, 33, ref corner, sizeof(int)); // 圆角
-
-                // 把 DWM 边框扩展到整个客户区，Mica 材质才能从透明像素透出来
-                var margins = new Native.MARGINS();
-                margins.cxLeftWidth = -1;
-                margins.cxRightWidth = -1;
-                margins.cyTopHeight = -1;
-                margins.cyBottomHeight = -1;
-                int extendResult = Native.DwmExtendFrameIntoClientArea(hwnd, ref margins);
-
-                int backdrop = 2;                                               // DWMWA_SYSTEMBACKDROP_TYPE = Mica
-                int result = Native.DwmSetWindowAttribute(hwnd, 38, ref backdrop, sizeof(int));
-                if (result == 0) _fallbackBg.Visibility = Visibility.Collapsed;
-                else LogBus.Write("系统不支持 Mica 材质，改用自绘背景（不影响功能）", LogKind.Detail);
+                Native.DwmSetWindowAttribute(hwnd, 33, ref corner, sizeof(int));
             }
             catch (Exception ex)
             {
-                LogBus.Write("窗口材质设置失败：" + ex.Message, LogKind.Detail);
+                LogBus.Write("窗口外观设置失败：" + ex.Message, LogKind.Detail);
             }
         }
 
