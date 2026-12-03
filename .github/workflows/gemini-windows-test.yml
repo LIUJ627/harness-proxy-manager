@@ -164,8 +164,8 @@ jobs:
           }
           try {
               $uri = [uri]("http://$gemEndpoint")
-              $edgeStart = $makeStartInfo.Invoke($null, [object[]]@($fakeEdge,$uri))
-              $chromeStart = $makeStartInfo.Invoke($null, [object[]]@($fakeChrome,$uri))
+              $edgeStart = $makeStartInfo.Invoke($null, [object[]]@($fakeEdge.PSObject.BaseObject, $uri.PSObject.BaseObject))
+              $chromeStart = $makeStartInfo.Invoke($null, [object[]]@($fakeChrome.PSObject.BaseObject, $uri.PSObject.BaseObject))
               Assert-Check ($edgeStart.Arguments.Contains('\gemini-browser\msedge"')) 'Edge isolated profile missing'
               Assert-Check ($chromeStart.Arguments.Contains('\gemini-browser\chrome"')) 'Chrome isolated profile missing'
               Assert-Check ($edgeStart.Arguments.Contains('--app=https://gemini.google.com')) 'Incorrect app window URL'
