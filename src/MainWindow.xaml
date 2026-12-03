@@ -3,11 +3,11 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Harness Proxy Manager"
         Width="1080" Height="850" MinWidth="860" MinHeight="680"
-        WindowStyle="None" AllowsTransparency="False" Background="Transparent"
+        WindowStyle="None" AllowsTransparency="False" Background="{DynamicResource FallbackGradient}"
         ResizeMode="CanResize" WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
         FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13"
         TextOptions.TextFormattingMode="Ideal" UseLayoutRounding="True" SnapsToDevicePixels="True"
-        Opacity="1" Margin="0">
+        Margin="0">
   <WindowChrome.WindowChrome>
     <WindowChrome CaptionHeight="0" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
   </WindowChrome.WindowChrome>

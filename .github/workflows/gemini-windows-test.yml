@@ -16,7 +16,7 @@ jobs:
       - name: Check out the verified feature commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 534fa2d5c66a0c2bfa9531f64660b957407f748d
+          ref: 3b1831e219098a9c3af3bbcebc15a521f3a809a9
           persist-credentials: false
 
       - name: Build the Windows manager
@@ -346,7 +346,7 @@ jobs:
                   if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $file)) {
                       $brightness = Get-RootPixel $file
                       Write-Host "Capture $file ($((Get-Item -LiteralPath $file).Length) bytes, brightness $brightness)"
-                      if (($light -and $brightness -gt 0.5) -or (!$light -and $brightness -lt 0.4)) { return $true }
+                      if ((Get-Item -LiteralPath $file).Length -gt 18000 -and (($light -and $brightness -gt 0.5) -or (!$light -and $brightness -lt 0.4))) { return $true }
                   }
                   Start-Sleep -Milliseconds 800
               }
