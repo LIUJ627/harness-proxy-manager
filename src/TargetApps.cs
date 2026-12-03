@@ -207,7 +207,8 @@ namespace ChatGPTProxyManager
 
                         using (var tls = new SslStream(stream, true))
                         {
-                            WaitFor(tls.AuthenticateAsClientAsync(target.DnsSafeHost, null, SslProtocols.None, true), watch);
+                            // Use normal certificate validation without a second network check for revocation.
+                            WaitFor(tls.AuthenticateAsClientAsync(target.DnsSafeHost, null, SslProtocols.None, false), watch);
                             Write(tls, "HEAD " + target.PathAndQuery + " HTTP/1.1\r\nHost: " + target.Host +
                                 "\r\nConnection: close\r\nUser-Agent: HarnessProxyManager\r\n\r\n", watch);
                             result.HttpStatus = ReadStatus(tls, watch);
