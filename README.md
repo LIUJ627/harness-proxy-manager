@@ -12,7 +12,7 @@ Windows 版使用 C# / WPF，并生成单个可执行文件。macOS 目录包含
 [![SwiftUI](https://img.shields.io/badge/macOS-SwiftUI%20·%20零依赖-8b5cf6?style=flat-square)](#macos-版)
 [![License](https://img.shields.io/badge/许可-MIT-3ddc97?style=flat-square)](LICENSE)
 
-<img src="docs/themes.png" alt="浅色与深色主题" width="900">
+<img src="docs/theme-light.png" alt="Harness Proxy Manager 三应用仪表板" width="900">
 
 ---
 
@@ -72,19 +72,19 @@ ChatGPT 桌面版是 MSIX 打包应用（包名 `OpenAI.Codex`），内部同时
 | 🌐 **代理地址可改 + 真实连通性测试** | 主机/端口可编辑并记忆；「测试连通性」不是简单探测端口，而是用 HTTP `CONNECT` 真实打通道 `chatgpt.com:443` |
 | 🎨 **三档主题** | 浅色（默认）/ 深色 / 跟随系统；选择会被记住，跟随系统时能在系统切换深浅色时即时跟随 |
 | 🔑 **登录跳转兜底** | 新版登录页由默认浏览器打开，而 Edge/Chrome 只认系统代理。启动 ChatGPT 时工具会临时打开系统代理（**20 秒窗口**，由独立进程保证到期还原），让登录跳转不被墙 —— 窗口一过立即恢复，其它软件无感知 |
-| 🖥️ **原生质感界面** | 无边框窗口 + Windows 11 Mica 材质 + 自绘标题栏/图标，浅色画布统一、卡片带柔和投影 |
+| 🖥️ **应用仪表板** | ChatGPT、Antigravity 和 Gemini 并列显示，可分别启动和配置。支持自绘标题栏、浅色、深色和跟随系统主题 |
 | 📜 **运行日志** | 每一步操作都有记录，可一键复制，保留历史（`manager.log`），排查问题不用猜 |
 | ⌨️ **命令行开关** | `--launch` / `--enable` / `--restore` / `--test` / `--detect`，方便脚本化或在其它工具里调用 |
-| 🪶 **零依赖单文件** | 约 460 KB，一个 exe；用 Windows 自带的 csc 编译，不需要 .NET SDK、Python 或任何第三方库 |
+| 🪶 **零依赖单文件** | 约 510 KB，用 Windows 自带的 csc 编译，运行时使用系统内置的 .NET Framework 4.8 |
 | 🔄 **不怕应用升级** | 动态解析 MSIX 包标识与安装路径，ChatGPT 从商店更新后无需任何调整 |
 
 ## 截图
 
-**浅色主题（默认）**
+**浅色主题 · ChatGPT 配置**
 
 ![浅色主题](docs/theme-light.png)
 
-**深色主题**
+**深色主题 · Gemini 配置**
 
 ![深色主题](docs/theme-dark.png)
 
@@ -234,8 +234,7 @@ ChatGPTProxyManager.exe
 - 技术栈：C# 5 + WPF（XAML 运行时由 `XamlReader` 载入）+ 系统自带 `csc.exe` 编译，**零第三方依赖**
 - 主题：两套调色板字典（`src/ThemeLight.xaml` / `src/ThemeDark.xaml`）+ `DynamicResource`，
   切换时替换合并字典即可瞬时生效，不需要重建控件
-- 窗口：`WindowChrome` 无边框 + Win11 Mica + 自绘标题栏；浅色主题用统一的不透明画布，
-  层次完全交给卡片投影与发丝描边（这也是踩坑后的选择，见 `dev/README.md` 备注）
+- 窗口使用 `WindowChrome` 和自绘标题栏，浅色与深色主题通过 WPF 背景、卡片阴影和细描边呈现。
 
 ## 项目结构 & 构建
 
@@ -290,15 +289,10 @@ cd macos && scripts/build-app.sh    # 输出 macos/build/ChatGPT 代理助手.ap
 
 **[完整英文说明 → README.en.md](README.en.md)**
 
-A single-file Windows utility (~460 KB, no runtime to install) that makes the **ChatGPT desktop app**
-launch through your local proxy (`127.0.0.1:7897` by default) **without enabling the Windows system proxy
-or TUN mode**. The app is an MSIX package with two network stacks: its Chromium shell only honours the
-system proxy or a `--proxy-server` launch switch, and MSIX shortcuts cannot carry arguments — so setting
-`HTTP_PROXY` alone still leaves the UI stuck on the splash screen. This tool activates the packaged app
-through `IApplicationActivationManager` with `--proxy-server`, sets the user-level proxy env vars for the
-bundled Rust/Node parts, and repoints your ChatGPT shortcuts at itself, so a normal double-click launches
-it proxied. It ships with environment detection, a real proxy connectivity test (HTTP CONNECT to
-`chatgpt.com:443`), one-click enable/restore (fully reversible), and light/dark/follow-system themes.
+Harness Proxy Manager launches **ChatGPT, Antigravity, and Gemini** through a local proxy on Windows.
+ChatGPT supports MSIX activation and shortcut integration. Antigravity gets proxy settings in its own
+process, and Gemini opens in an Edge or Chrome window with a dedicated browser profile. The dashboard
+offers individual proxy settings, connectivity checks, and launch shortcuts in the system tray.
 
 **A native macOS version (SwiftUI, zero dependencies) is also included** in [`macos/`](macos/README.md):
 since the Mac ChatGPT app shares the same Chromium core, it launches the app via

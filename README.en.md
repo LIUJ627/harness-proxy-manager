@@ -11,7 +11,7 @@ The Windows version builds as a single executable using C# and WPF. The macOS di
 [![.NET](https://img.shields.io/badge/dependency-built--in%20.NET%20Framework%204.8-8b5cf6?style=flat-square)](#requirements)
 [![License](https://img.shields.io/badge/license-MIT-3ddc97?style=flat-square)](LICENSE)
 
-<img src="docs/themes.png" alt="Light and dark themes" width="900">
+<img src="docs/theme-light.png" alt="Harness Proxy Manager dashboard with three apps" width="900">
 
 ---
 
@@ -73,19 +73,19 @@ And MSIX packaged-app shortcuts **cannot carry launch arguments**. That is the r
 | 🌐 **Editable proxy + real test** | Host/port are editable and remembered; "Test connectivity" performs an HTTP `CONNECT` to `chatgpt.com:443` instead of merely probing the port |
 | 🎨 **Three themes** | Light (default) / dark / follow system; the choice is remembered and live-follows Windows theme changes |
 | 🔑 **Sign-in redirect fallback** | Newer builds open the sign-in page in the default browser, and Edge/Chrome only honour the system proxy. On launch the tool briefly enables the system proxy (a **20-second window** restored by a separate helper process) so the browser redirect isn't blocked — everything reverts automatically, invisible to other apps |
-| 🖥️ **Native-feeling UI** | Borderless window with Windows 11 Mica material, custom title bar and icon; light theme uses a uniform canvas with soft card shadows |
+| 🖥️ **App dashboard** | Cards for ChatGPT, Antigravity, and Gemini with individual settings and launch buttons. Supports light, dark, and system themes. |
 | 📜 **Run log** | Every action is logged, one-click copy, history kept in `manager.log` — no guessing when diagnosing |
 | ⌨️ **CLI switches** | `--launch` / `--enable` / `--restore` / `--test` / `--detect` for scripting or integration |
-| 🪶 **Zero dependencies** | ~460 KB, one exe, compiled with the in-box `csc.exe` — no .NET SDK, no Python, no third-party libraries |
+| 🪶 **Single executable** | About 510 KB, built with the in-box `csc.exe` and runs on Windows' .NET Framework 4.8 |
 | 🔄 **Survives app updates** | Resolves the MSIX package identity and install path dynamically — a Store update of ChatGPT needs no changes |
 
 ## Screenshots
 
-**Light theme (default)**
+**Light theme · ChatGPT settings**
 
 ![Light theme](docs/theme-light.png)
 
-**Dark theme**
+**Dark theme · Gemini settings**
 
 ![Dark theme](docs/theme-dark.png)
 
@@ -199,9 +199,8 @@ ChatGPTProxyManager.exe
 - Stack: C# 5 + WPF (XAML loaded at runtime via `XamlReader`) + the in-box `csc.exe`. **No third-party dependencies.**
 - Themes: two palette dictionaries (`src/ThemeLight.xaml` / `src/ThemeDark.xaml`) referenced through
   `DynamicResource`; switching swaps one merged dictionary and takes effect instantly.
-- Window: `WindowChrome` borderless + Windows 11 Mica + custom title bar. The light theme uses a uniform
-  opaque canvas with depth expressed by card shadows and hairline borders (a deliberate choice after
-  hitting a rendering pitfall — see the note in `dev/README.md`).
+- The borderless window uses `WindowChrome` and a custom title bar. WPF backgrounds, card shadows, and
+  thin borders provide depth in both themes.
 
 ## Project layout & build
 
