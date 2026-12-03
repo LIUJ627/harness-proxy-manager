@@ -16,7 +16,7 @@ jobs:
       - name: Check out the verified feature commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 0f91eb3b22749738f800115fda54918d2f652fcc
+          ref: ae524babc4aa59c838e7665bcbf7e1342b924bef
           persist-credentials: false
 
       - name: Build the Windows manager
@@ -255,7 +255,7 @@ jobs:
           function New-Controller($theme) {
               $settings = [Activator]::CreateInstance($settingsType, $true)
               $settingsType.GetField('Theme').SetValue($settings, $theme)
-              return $ctor.Invoke([object[]]@($settings, ''))
+              try { return $ctor.Invoke([object[]]@($settings, '')) } catch { throw $_.Exception.ToString() }
           }
 
           foreach ($theme in @('light','dark','system')) {

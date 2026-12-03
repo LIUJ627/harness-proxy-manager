@@ -125,9 +125,6 @@
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Grid x:Name="Surface" RenderTransformOrigin="0.5,0.5">
-              <Grid.RenderTransform>
-                <ScaleTransform x:Name="PressScale" />
-              </Grid.RenderTransform>
               <Border x:Name="Frame" CornerRadius="6" Background="{TemplateBinding Background}"
                       BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" />
               <Border x:Name="HoverLayer" CornerRadius="6" Background="{DynamicResource OverlayHoverColor}" Opacity="0" />
@@ -152,8 +149,9 @@
                 </Trigger.ExitActions>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="PressScale" Property="ScaleX" Value="0.97" />
-                <Setter TargetName="PressScale" Property="ScaleY" Value="0.97" />
+                <Setter TargetName="Surface" Property="RenderTransform">
+                  <Setter.Value><ScaleTransform ScaleX="0.97" ScaleY="0.97" /></Setter.Value>
+                </Setter>
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
                 <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource FocusRing}" />
