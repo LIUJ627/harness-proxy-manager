@@ -1,0 +1,411 @@
+name: Verify Gemini and build Windows test executable
+
+on:
+  push:
+    branches:
+      - build/gemini-fluent-dashboard
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - name: Check out the verified feature commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 0f91eb3b22749738f800115fda54918d2f652fcc
+          persist-credentials: false
+
+      - name: Build the Windows manager
+        shell: powershell
+        run: .\build\build.ps1
+
+      - name: Verify Gemini launch, isolation, and proxy probes
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Get-Item .\dist\ChatGPTProxyManager.exe).FullName
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ChatGPTProxyManager.exe" | Set-Content -LiteralPath .\dist\SHA256.txt -Encoding ascii
+          $assembly = [Reflection.Assembly]::LoadFrom($exe)
+          $launcher = $assembly.GetType('ChatGPTProxyManager.GeminiLauncher', $true)
+          $probe = $assembly.GetType('ChatGPTProxyManager.HttpsProxyProbe', $true)
+          $target = $assembly.GetType('ChatGPTProxyManager.TargetApps', $true).GetField('Gemini').GetValue($null)
+          $site = $target.GetType().GetField('ProbeUrl').GetValue($target)
+          $flags = [Reflection.BindingFlags]'Static, NonPublic'
+          $makeStartInfo = $launcher.GetMethod('CreateStartInfo', $flags)
+          $running = $launcher.GetMethod('IsRunning')
+          function Assert-Check([bool]$condition, [string]$message) {
+              if (!$condition) { throw $message }
+          }
+
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.IO;
+          using System.Net;
+          using System.Net.Sockets;
+          using System.Text;
+          using System.Threading;
+          public class ProbeProxy : IDisposable {
+              public readonly TcpListener Listener = new TcpListener(IPAddress.Loopback, 0);
+              public string Request;
+              private readonly Thread worker;
+              private readonly int status;
+              public ProbeProxy(int status) {
+                  this.status = status;
+                  Listener.Start();
+                  worker = new Thread(Handle);
+                  worker.IsBackground = true;
+                  worker.Start();
+              }
+              private void Handle() {
+                  try {
+                      using (var tcp = Listener.AcceptTcpClient())
+                      using (var stream = tcp.GetStream())
+                      using (var reader = new StreamReader(stream, Encoding.ASCII)) {
+                          tcp.ReceiveTimeout = 5000;
+                          Request = reader.ReadLine();
+                          string header;
+                          while (!String.IsNullOrEmpty(header = reader.ReadLine())) { }
+                          var response = Encoding.ASCII.GetBytes("HTTP/1.1 " + status + " Proxy Test\r\n\r\n");
+                          stream.Write(response, 0, response.Length);
+                      }
+                  } catch (SocketException) { } catch (IOException) { }
+              }
+              public void Dispose() { Listener.Stop(); worker.Join(5000); }
+          }
+          '@
+
+          foreach ($response in @(407, 200)) {
+              $proxy = [ProbeProxy]::new($response)
+              try {
+                  $uri = [uri]("http://127.0.0.1:" + $proxy.Listener.LocalEndpoint.Port)
+                  $result = $probe.GetMethod('Test').Invoke($null, [object[]]@($uri, $site))
+                  Assert-Check ($proxy.Request -eq 'CONNECT gemini.google.com:443 HTTP/1.1') 'Wrong CONNECT target'
+                  Assert-Check (!$result.Reached -and $result.HttpStatus -eq 0) 'App probe incorrectly reported HTTPS reachability'
+                  Assert-Check ($result.LatencyMs -lt 9000) 'Probe did not honor its deadline'
+                  Write-Host "PASS proxy HTTP $response without an HTTPS response is not reachable"
+              } finally { $proxy.Dispose() }
+          }
+
+          $fixtureDir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'fake browser executables') -Force
+          $fakeEdge = Join-Path $fixtureDir.FullName 'msedge.exe'
+          $fakeChrome = Join-Path $fixtureDir.FullName 'chrome.exe'
+          $fakeAgi = Join-Path $fixtureDir.FullName 'Antigravity.exe'
+          Add-Type -OutputAssembly $fakeEdge -OutputType WindowsApplication -TypeDefinition @'
+          using System;
+          using System.Diagnostics;
+          using System.IO;
+          using System.Text;
+          using System.Threading;
+          public class BrowserFixture {
+              public static void Main(string[] args) {
+                  string prefix = Environment.GetEnvironmentVariable("HPM_TEST_CAPTURE");
+                  if (!String.IsNullOrEmpty(prefix)) {
+                      var info = new StringBuilder();
+                      info.AppendLine("pid=" + Process.GetCurrentProcess().Id);
+                      foreach (var arg in args) info.AppendLine(arg);
+                      foreach (var name in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY" })
+                          info.AppendLine(name + "=" + Environment.GetEnvironmentVariable(name));
+                      File.WriteAllText(prefix, info.ToString());
+                  }
+                  Thread.Sleep(25000);
+              }
+          }
+          '@
+          Copy-Item -LiteralPath $fakeEdge -Destination $fakeChrome
+          Copy-Item -LiteralPath $fakeEdge -Destination $fakeAgi
+          $proxyVars = @('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY')
+          $beforeProcess = @{}
+          $beforeUser = @{}
+          foreach ($var in $proxyVars) {
+              $beforeProcess[$var] = [Environment]::GetEnvironmentVariable($var, 'Process')
+              $beforeUser[$var] = [Environment]::GetEnvironmentVariable($var, 'User')
+          }
+          $proxyKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+          $beforeProxy = Get-ItemProperty -LiteralPath $proxyKey
+          $proxy1 = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+          $proxy2 = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+          $proxy1.Start()
+          $proxy2.Start()
+          $gemEndpoint = "127.0.0.1:$($proxy1.LocalEndpoint.Port)"
+          $agiEndpoint = "127.0.0.1:$($proxy2.LocalEndpoint.Port)"
+          $dataDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ChatGPTProxyManager'
+          New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+          $gemSettings = Join-Path $dataDir 'gemini.ini'
+          $agiSettings = Join-Path $dataDir 'antigravity.ini'
+          $children = @()
+          $writtenFiles = @()
+          function Invoke-Manager([string]$argument) {
+              $process = Start-Process -FilePath $exe -ArgumentList $argument -PassThru
+              if (!$process.WaitForExit(12000)) {
+                  $process.Kill()
+                  throw "$argument timed out"
+              }
+              return $process.ExitCode
+          }
+          function Assert-RecordedProxy([string]$file, [string]$endpoint) {
+              $recorded = Get-Content -LiteralPath $file
+              foreach ($var in @('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY')) {
+                  Assert-Check ($recorded -contains "$var=http://$endpoint") "$var was not set on child"
+              }
+              Assert-Check ($recorded -contains 'NO_PROXY=localhost,127.0.0.1,::1') 'Loopback bypass is missing'
+              Assert-Check ($recorded -contains "--proxy-server=http://$endpoint") 'Browser proxy flag is missing'
+          }
+          function Stop-Fixture([int]$processId) {
+              $child = Get-Process -Id $processId -ErrorAction SilentlyContinue
+              if ($null -ne $child -and $child.Path -in @($fakeEdge, $fakeAgi, $fakeChrome)) {
+                  Stop-Process -Id $processId -Force
+                  [void]$child.WaitForExit(4000)
+              }
+          }
+          try {
+              $uri = [uri]("http://$gemEndpoint")
+              $edgeStart = $makeStartInfo.Invoke($null, [object[]]@($fakeEdge,$uri))
+              $chromeStart = $makeStartInfo.Invoke($null, [object[]]@($fakeChrome,$uri))
+              Assert-Check ($edgeStart.Arguments.Contains('\gemini-browser\msedge"')) 'Edge isolated profile missing'
+              Assert-Check ($chromeStart.Arguments.Contains('\gemini-browser\chrome"')) 'Chrome isolated profile missing'
+              Assert-Check ($edgeStart.Arguments.Contains('--app=https://gemini.google.com')) 'Incorrect app window URL'
+
+              $browser = Start-Process -FilePath $fakeEdge -ArgumentList ('--user-data-dir="' + (Join-Path $fixtureDir.FullName 'other profile') + '"') -PassThru
+              $children += $browser.Id
+              Assert-Check ($running.Invoke($null, $null) -eq $false) 'Unrelated browser profile counted as Gemini'
+
+              @("exePath=$fakeEdge", "proxyAddress=$gemEndpoint") | Set-Content -LiteralPath $gemSettings -Encoding utf8
+              $writtenFiles += $gemSettings
+              @("exePath=$fakeAgi", "proxyAddress=$agiEndpoint") | Set-Content -LiteralPath $agiSettings -Encoding utf8
+              $writtenFiles += $agiSettings
+              $env:HPM_TEST_CAPTURE = Join-Path $fixtureDir.FullName 'gemini.txt'
+              Assert-Check ((Invoke-Manager '--launch-gemini') -eq 0) 'Gemini CLI entry point failed'
+              $gemRecord = Get-Content -LiteralPath $env:HPM_TEST_CAPTURE
+              $children += [int]($gemRecord[0].Substring(4))
+              Assert-RecordedProxy $env:HPM_TEST_CAPTURE $gemEndpoint
+              Assert-Check ($gemRecord -contains '--app=https://gemini.google.com') 'Child did not receive app mode'
+              Assert-Check ($running.Invoke($null, $null) -eq $true) 'Gemini profile was not detected'
+
+              $env:HPM_TEST_CAPTURE = Join-Path $fixtureDir.FullName 'antigravity.txt'
+              Assert-Check ((Invoke-Manager '--launch-antigravity') -eq 0) 'Antigravity could not start after Gemini'
+              $agiRecord = Get-Content -LiteralPath $env:HPM_TEST_CAPTURE
+              $children += [int]($agiRecord[0].Substring(4))
+              Assert-RecordedProxy $env:HPM_TEST_CAPTURE $agiEndpoint
+              Assert-Check ($running.Invoke($null, $null) -eq $true) 'Antigravity launch interrupted Gemini'
+              @("exePath=$fakeEdge", "proxyAddress=$agiEndpoint") | Set-Content -LiteralPath $gemSettings -Encoding utf8
+              Assert-Check ((Invoke-Manager '--launch-gemini') -eq 1) 'Active Gemini silently accepted a different proxy'
+              Stop-Fixture $children[1]
+              Assert-Check ($running.Invoke($null, $null) -eq $false) 'Ordinary browser masked the closed Gemini profile'
+              $env:HPM_TEST_CAPTURE = Join-Path $fixtureDir.FullName 'gemini-restart.txt'
+              Assert-Check ((Invoke-Manager '--launch-gemini') -eq 0) 'Gemini could not launch while Antigravity ran'
+              $retry = Get-Content -LiteralPath $env:HPM_TEST_CAPTURE
+              $children += [int]($retry[0].Substring(4))
+              Assert-RecordedProxy $env:HPM_TEST_CAPTURE $agiEndpoint
+              Assert-Check ($null -ne (Get-Process -Id $children[2] -ErrorAction SilentlyContinue)) 'Gemini launch stopped Antigravity'
+              Write-Host 'PASS Edge and Chrome profiles, complete child arguments, dual launch order, proxy changes, and WMI identification'
+
+              foreach ($var in $proxyVars) {
+                  Assert-Check ([Environment]::GetEnvironmentVariable($var, 'Process') -ceq $beforeProcess[$var]) "Parent $var changed"
+                  Assert-Check ([Environment]::GetEnvironmentVariable($var, 'User') -ceq $beforeUser[$var]) "User $var changed"
+              }
+              $after = Get-ItemProperty -LiteralPath $proxyKey
+              foreach ($property in @('ProxyEnable','ProxyServer','ProxyOverride','AutoConfigURL')) {
+                  Assert-Check ($after.$property -ceq $beforeProxy.$property) "System proxy value $property changed"
+              }
+              Write-Host 'PASS user environment and system proxy unchanged'
+          } finally {
+              foreach ($processId in $children) { Stop-Fixture $processId }
+              foreach ($file in $writtenFiles) { Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue }
+              Remove-Item Env:\HPM_TEST_CAPTURE -ErrorAction SilentlyContinue
+              $proxy1.Stop()
+              $proxy2.Stop()
+          }
+
+      - name: Verify app layouts and system themes
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName PresentationFramework, System.Windows.Forms, System.Drawing
+          $previewDir = (New-Item -Path .\dist\previews -ItemType Directory -Force).FullName
+          $exe = Get-Item -LiteralPath .\dist\ChatGPTProxyManager.exe
+          if ($exe.VersionInfo.ProductName -ne 'Harness Proxy Manager') { throw 'Unexpected product name' }
+          $app = [System.Windows.Application]::new()
+          $app.ShutdownMode = 'OnExplicitShutdown'
+          $assembly = [Reflection.Assembly]::LoadFrom($exe.FullName)
+          $settingsType = $assembly.GetType('ChatGPTProxyManager.Settings', $true)
+          $controllerType = $assembly.GetType('ChatGPTProxyManager.MainWindowController', $true)
+          $ctor = $controllerType.GetConstructor([type[]]@($settingsType, [string]))
+          $nonPublicInstance = [Reflection.BindingFlags]'NonPublic, Instance'
+
+          function Set-Viewport($root, [int]$width, [int]$height) {
+              $root.Measure([System.Windows.Size]::new($width, $height))
+              $root.Arrange([System.Windows.Rect]::new(0, 0, $width, $height))
+              $root.UpdateLayout()
+              $root.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+          }
+          function Save-Preview($root, [string]$name) {
+              Set-Viewport $root 1080 850
+              $bitmap = [System.Windows.Media.Imaging.RenderTargetBitmap]::new(1080, 850, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+              $bitmap.Render($root)
+              $encoder = [System.Windows.Media.Imaging.PngBitmapEncoder]::new()
+              $encoder.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+              $stream = [IO.File]::Create((Join-Path $previewDir "$name.png"))
+              try { $encoder.Save($stream) } finally { $stream.Dispose() }
+          }
+          function New-Controller($theme) {
+              $settings = [Activator]::CreateInstance($settingsType, $true)
+              $settingsType.GetField('Theme').SetValue($settings, $theme)
+              return $ctor.Invoke([object[]]@($settings, ''))
+          }
+
+          foreach ($theme in @('light','dark','system')) {
+              $controller = New-Controller $theme
+              $window = $controllerType.GetProperty('Window').GetValue($controller, $null)
+              try {
+                  if ($window.Title -ne 'Harness Proxy Manager' -or $null -eq $window.FindName('TitleBar')) { throw 'Title bar changed' }
+                  $root = $window.Content
+                  $list = $window.FindName('TargetCards')
+                  if (@($list.Items | ForEach-Object Name) -join ',' -ne 'ChatGPT,Antigravity,Gemini') { throw 'Incorrect target order' }
+                  if ($window.FindName('ChatGptPage').Visibility -ne 'Visible') { throw 'Default target changed' }
+                  Set-Viewport $root 860 680
+                  $priorWidth = 0
+                  $endpoints = @('127.0.0.1:7897','127.0.0.1:7890','127.0.0.1:7890')
+                  for ($index = 0; $index -lt 3; $index++) {
+                      $container = $list.ItemContainerGenerator.ContainerFromIndex($index)
+                      if ($null -eq $container) { throw "Card $index did not load" }
+                      if ($container.ActualWidth -lt 245 -or ($priorWidth -and [Math]::Abs($container.ActualWidth - $priorWidth) -gt 1)) {
+                          throw "Card $index does not fit evenly at minimum width"
+                      }
+                      $priorWidth = $container.ActualWidth
+                      $configure = $list.ItemTemplate.FindName('AppConfigureButton', $container)
+                      $launch = $list.ItemTemplate.FindName('AppLaunchButton', $container)
+                      $icon = $list.ItemTemplate.FindName('AppIconPath', $container)
+                      if ($null -eq $icon.Data -or $icon.Data.IsEmpty()) { throw "Card $index has no vector icon" }
+                      $bounds = $launch.TransformToAncestor($root).TransformBounds(
+                          [System.Windows.Rect]::new(0, 0, $launch.ActualWidth, $launch.ActualHeight))
+                      if ($launch.ActualHeight -lt 30 -or $bounds.Right -gt 860 -or $bounds.Bottom -gt 680) { throw 'Launch control clipped' }
+                      $configure.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, $configure))
+                      Set-Viewport $root 860 680
+                      $page = $window.FindName('TargetProfilePage')
+                      $legacy = $window.FindName('ChatGptPage')
+                      $card = $list.Items[$index]
+                      $otherSelected = @($list.Items | Where-Object Selected)
+                      if ($otherSelected.Count -ne 1 -or $otherSelected[0].Name -ne $card.Name) { throw "Selection did not switch to $($card.Name)" }
+                      if ($index -eq 0) {
+                          if ($legacy.Visibility -ne 'Visible' -or $page.Visibility -ne 'Collapsed') { throw 'ChatGPT page missing' }
+                          Save-Preview $root "dashboard-$theme"
+                      } else {
+                          if ($legacy.Visibility -ne 'Collapsed' -or $page.Visibility -ne 'Visible' -or $page.DataContext.Name -ne $card.Name) {
+                              throw "Profile control routed incorrectly for $($card.Name)"
+                          }
+                          $endpoint = $window.FindName('TargetProxyAddress')
+                          if ($endpoint.Text -ne $endpoints[$index]) { throw 'Saved proxy did not bind' }
+                          if ($index -eq 2) { Save-Preview $root "gemini-$theme" }
+                      }
+                      Set-Viewport $root 860 680
+                  }
+                  if ($theme -eq 'light') {
+                      $dashboard = $controllerType.GetField('_dashboard', $nonPublicInstance).GetValue($controller)
+                      $menu = [System.Windows.Forms.ContextMenuStrip]::new()
+                      try {
+                          $dashboard.GetType().GetMethod('AddTrayActions').Invoke($dashboard, [object[]]@($menu))
+                          if ($menu.Items.Count -ne 3 -or $menu.Items[2].Text -notmatch 'Gemini.+') { throw 'Missing Gemini tray action and status' }
+                      } finally { $menu.Dispose() }
+                  }
+                  Write-Host "PASS $theme WPF layout, buttons, icons, and configuration routing at 860x680"
+              } finally { $window.Close() }
+          }
+
+          $themeKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+          if (!(Test-Path -LiteralPath $themeKey)) { New-Item -Path $themeKey -Force | Out-Null }
+          $originalTheme = (Get-ItemProperty -LiteralPath $themeKey -ErrorAction SilentlyContinue).AppsUseLightTheme
+          $child = $null
+          $systemWindow = $null
+          function Set-SystemTheme([int]$light) {
+              & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\dev\test-system-theme.ps1 -Light $light
+              if ($LASTEXITCODE -ne 0) { throw 'dev/test-system-theme.ps1 failed' }
+          }
+          function Get-RootPixel([string]$path) {
+              $png = [System.Drawing.Bitmap]::new($path)
+              try { return $png.GetPixel([Math]::Min(360, $png.Width - 1), [Math]::Min(28, $png.Height - 1)).GetBrightness() }
+              finally { $png.Dispose() }
+          }
+          try {
+              Set-SystemTheme 1
+              $controller = New-Controller 'system'
+              $systemWindow = $controllerType.GetProperty('Window').GetValue($controller, $null)
+              $isLight = $controllerType.GetField('_isLight', $nonPublicInstance)
+              if (!$isLight.GetValue($controller)) { throw 'Follow system did not initially read light theme' }
+              Set-Viewport $systemWindow.Content 1080 850
+              $dataDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ChatGPTProxyManager'
+              New-Item -Path $dataDir -ItemType Directory -Force | Out-Null
+              'theme=system' | Set-Content -LiteralPath (Join-Path $dataDir 'settings.ini') -Encoding utf8
+              $child = Start-Process -FilePath $exe.FullName -PassThru
+              for ($attempt = 0; $attempt -lt 30; $attempt++) {
+                  $child.Refresh()
+                  if ($child.HasExited -or $child.MainWindowHandle -ne [IntPtr]::Zero) { break }
+                  Start-Sleep -Milliseconds 250
+              }
+
+              $canCapture = $false
+              $lightShot = Join-Path $previewDir 'live-system-light.png'
+              if (!$child.HasExited -and $child.MainWindowHandle -ne [IntPtr]::Zero) {
+                  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\dev\capture.ps1 -ProcessName ChatGPTProxyManager -OutPath $lightShot
+                  $canCapture = $LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $lightShot) -and (Get-RootPixel $lightShot) -gt 0.5
+              }
+              Set-SystemTheme 0
+              for ($attempt = 0; $attempt -lt 20 -and $isLight.GetValue($controller); $attempt++) {
+                  Set-Viewport $systemWindow.Content 1080 850
+                  Start-Sleep -Milliseconds 100
+              }
+              if ($isLight.GetValue($controller)) {
+                  $readTheme = $assembly.GetType('ChatGPTProxyManager.ThemeManager', $true).GetMethod('IsSystemLight')
+                  if ($readTheme.Invoke($null, $null)) { throw 'Follow system did not observe dark registry preference' }
+                  $controllerType.GetMethod('OnUserPreferenceChanged', $nonPublicInstance).Invoke($controller, [object[]]@($null, $null))
+                  Set-Viewport $systemWindow.Content 1080 850
+                  if ($isLight.GetValue($controller)) { throw 'Theme event handler failed to apply dark theme' }
+                  Write-Warning 'System broadcast was not delivered to the test window. Direct event handler switched the theme.'
+              } else {
+                  Write-Host 'PASS dev/test-system-theme.ps1 broadcast switched the active WPF theme'
+              }
+              Save-Preview $systemWindow.Content 'system-dark'
+              if ($canCapture) {
+                  $darkShot = Join-Path $previewDir 'live-system-dark.png'
+                  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\dev\capture.ps1 -ProcessName ChatGPTProxyManager -OutPath $darkShot
+                  if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $darkShot) -and (Get-RootPixel $darkShot) -lt 0.4) {
+                      Write-Host 'PASS dev/capture.ps1 captured the running light and dark system themes'
+                      if ([Environment]::UserInteractive) {
+                          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\dev\test-drag.ps1 -ProcessName ChatGPTProxyManager
+                      }
+                  } else {
+                      Write-Warning 'Live capture did not show the expected dark background. The offscreen theme previews are available.'
+                  }
+              } else {
+                  Write-Warning 'Runner did not return a usable PrintWindow capture. Offscreen WPF previews were verified.'
+                  Remove-Item -LiteralPath $lightShot -ErrorAction SilentlyContinue
+              }
+          } finally {
+              if ($null -ne $child -and !$child.HasExited) { $child.Kill(); [void]$child.WaitForExit(4000) }
+              if ($null -ne $systemWindow) { $systemWindow.Close() }
+              if ($null -eq $originalTheme) { Remove-ItemProperty -LiteralPath $themeKey -Name AppsUseLightTheme -ErrorAction SilentlyContinue }
+              else { Set-ItemProperty -LiteralPath $themeKey -Name AppsUseLightTheme -Value $originalTheme -Type DWord }
+              $app.Shutdown()
+          }
+
+      - name: Upload Windows test ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: harness-proxy-manager-gemini-windows-test
+          path: |
+            dist/ChatGPTProxyManager.exe
+            dist/SHA256.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload interface previews
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: harness-proxy-manager-gemini-ui-previews
+          path: dist/previews/*.png
+          if-no-files-found: error
+          retention-days: 14
