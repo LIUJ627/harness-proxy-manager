@@ -74,6 +74,7 @@ namespace ChatGPTProxyManager
             _settings = settings;
             _themeMode = ThemeManager.Parse(settings.Theme);
             _window = LoadXaml();
+            FitStartupWindow();
             _window.Title = AppConstants.ProductName;
             ApplyTheme();          // 先装主题字典，后面的 Resource() 才有值
             BindControls();
@@ -88,6 +89,18 @@ namespace ChatGPTProxyManager
             _window.Closing += OnWindowClosing;
             _window.Closed += OnWindowClosed;
             _window.Loaded += OnWindowLoaded;
+        }
+
+        private void FitStartupWindow()
+        {
+            Rect workArea = SystemParameters.WorkArea;
+            double width = workArea.Width - 24;
+            double height = workArea.Height - 24;
+            if (width <= 0 || height <= 0) return;
+            _window.MinWidth = Math.Min(_window.MinWidth, width);
+            _window.MinHeight = Math.Min(_window.MinHeight, height);
+            _window.Width = Math.Min(_window.Width, width);
+            _window.Height = Math.Min(_window.Height, height);
         }
 
         private Window LoadXaml()
