@@ -153,10 +153,7 @@ jobs:
               $visible = @($running | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue } |
                   Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero })
               if ($visible.Count -eq 0) { throw 'Gemini started without a visible main window' }
-              if (!(Select-String -LiteralPath $proxyLog -Pattern '^CONNECT (gemini\.google\.com|accounts\.google\.com) 443
-          } finally {
-              if (!$proxy.HasExited) { $proxy.Kill() }
-          } -Quiet)) {
+              if (!(Select-String -LiteralPath $proxyLog -Pattern '^CONNECT (gemini\.google\.com|accounts\.google\.com) 443$' -Quiet)) {
                   throw 'Gemini did not send a Gemini or sign-in connection through the selected proxy'
               }
               Write-Host 'PASS official Gemini display, versioned executable, and actual proxied HTTPS connection'
