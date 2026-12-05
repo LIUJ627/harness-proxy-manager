@@ -114,7 +114,7 @@ ChatGPT 桌面版是 MSIX 打包应用（包名 `OpenAI.Codex`），内部同时
 | Antigravity | 自动找程序或手动选择 `Antigravity.exe`，默认 `127.0.0.1:7890` | 通过代理访问 `https://generativelanguage.googleapis.com/` |
 | Gemini | 自动查找 Gemini Windows 版，也可手动选择 `Gemini.exe`。默认代理为 `127.0.0.1:7890` | 通过代理访问 `https://gemini.google.com/` |
 
-Gemini 默认从 `%LOCALAPPDATA%\Google\Gemini\Gemini.exe` 启动。管理器将 `--proxy-server` 和代理环境变量传给 Gemini 进程。若 Gemini 已在运行，请先从 Gemini 的托盘菜单退出，再用管理器启动以应用代理。旧版本保存的 Edge 或 Chrome 路径会恢复到自动检测，代理地址继续沿用。
+Gemini 路径留空时，管理器会通过 Windows 应用注册、安装记录、开始菜单快捷方式和常见安装位置查找程序。对于带版本子目录的安装，管理器会找到其中实际运行的 `Gemini.exe`，并为它传入 `--proxy-server` 和进程级代理环境变量。若 Gemini 已在运行，请从 Gemini 的托盘菜单退出，再用管理器启动以应用代理。旧版本保存的 Edge 或 Chrome 路径会恢复到自动检测，代理地址继续沿用。
 
 HTTPS 延迟包含隧道、TLS 和目标站点返回响应的时间，HTTP 状态码会同时显示。
 
@@ -245,7 +245,7 @@ src/
   Core.cs            检测、环境变量、快捷方式、COM 激活、代理测试、开启/还原、主题管理
   MainWindow.cs      界面控制（事件绑定、状态刷新、主题切换、动画）
   MainWindow.xaml    界面样式与布局（运行时加载）
-  TargetApps.cs      GeminiLauncher.cs      AppDashboard.cs
+  TargetApps.cs      GeminiInstallation.cs  GeminiLauncher.cs  AppDashboard.cs
   ThemeLight.xaml    浅色调色板        ThemeDark.xaml   深色调色板
   Program.cs         入口与命令行开关
   app.manifest       逐显示器 DPI 感知、Win10/11 兼容声明

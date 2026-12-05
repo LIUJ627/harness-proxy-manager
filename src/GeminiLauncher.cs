@@ -7,16 +7,6 @@ namespace ChatGPTProxyManager
 {
     internal static class GeminiLauncher
     {
-        public const string ExecutableName = "Gemini.exe";
-
-        public static string FindExecutable()
-        {
-            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (string.IsNullOrEmpty(local)) return "";
-            string path = Path.Combine(local, "Google", "Gemini", ExecutableName);
-            return File.Exists(path) ? path : "";
-        }
-
         public static string MigrateSavedExecutablePath(string path)
         {
             string name;
@@ -30,17 +20,17 @@ namespace ChatGPTProxyManager
 
         public static bool? IsRunning()
         {
-            return TargetApps.ProcessInSession(Path.GetFileNameWithoutExtension(ExecutableName));
+            return TargetApps.ProcessInSession(Path.GetFileNameWithoutExtension(GeminiInstallation.ExecutableName));
         }
 
         public static int Launch(string path, Uri proxy)
         {
-            path = Environment.ExpandEnvironmentVariables((path ?? "").Trim().Trim('"'));
-            if (!Path.IsPathRooted(path) || !File.Exists(path) ||
-                !string.Equals(Path.GetFileName(path), ExecutableName, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("找不到 Gemini.exe。请安装 Gemini Windows 版，或在配置中选择实际的 Gemini.exe。");
+            string executable = GeminiInstallation.ResolveExecutable(path);
+            if (executable.Length == 0 && !string.IsNullOrWhiteSpace(path))
+                executable = GeminiInstallation.FindExecutable();
+            if (executable.Length == 0)
+                throw new InvalidOperationException("未检测到 Gemini Windows 版。请安装 Gemini，或在配置中选择 Gemini.exe。");
 
-            path = Path.GetFullPath(path);
             using (var gate = new Mutex(false, @"Local\HarnessProxyManager.GeminiLaunch"))
             {
                 try
@@ -55,7 +45,8 @@ namespace ChatGPTProxyManager
                     if (!NetUtil.IsListening(proxy.DnsSafeHost, proxy.Port, 1200))
                         throw new InvalidOperationException("代理端口 " + proxy.Authority + " 无法连接。请检查 Clash 的 HTTP 或混合端口。");
 
-                    using (Process process = Process.Start(ProxyEndpoint.CreateStartInfo(path, proxy)))
+                    LogBus.Write("Gemini 启动程序：" + executable, LogKind.Detail);
+                    using (Process process = Process.Start(ProxyEndpoint.CreateStartInfo(executable, proxy)))
                     {
                         if (process == null) throw new InvalidOperationException("无法创建 Gemini 进程。");
                         if (process.WaitForExit(2500))

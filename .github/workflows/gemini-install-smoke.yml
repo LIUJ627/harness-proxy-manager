@@ -1,4 +1,4 @@
-name: Inspect the installed Gemini Windows application
+name: Verify the installed Gemini Windows application
 
 on:
   push:
@@ -16,7 +16,7 @@ jobs:
       - name: Check out the released Gemini launcher source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: b195615275196c74a23297d2b78a5aca63ab35d6
+          ref: 9af89b2e67740ebbb4bfff7d3f4fe409cfe52bb4
           persist-credentials: false
 
       - name: Build the Windows manager
@@ -36,12 +36,16 @@ jobs:
               throw "Google signature verification failed: $($signature.Status)"
           }
           Write-Host "Verified signed Google installer: $($signature.SignerCertificate.Subject)"
-          $setup = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru
+          $requestedDirectory = Join-Path $env:RUNNER_TEMP 'Gemini custom test install'
+          $setup = Start-Process -FilePath $installer -ArgumentList ("/S /D=" + $requestedDirectory) -PassThru
           if (!$setup.WaitForExit(90000)) { $setup.Kill(); throw 'Gemini installer timed out' }
           if ($setup.ExitCode -ne 0) { throw "Gemini installer exited with $($setup.ExitCode)" }
 
-          $root = Join-Path $env:LOCALAPPDATA 'Google\Gemini'
-          if (!(Test-Path -LiteralPath $root)) { throw 'Expected Google install directory missing' }
+          $registration = Get-ItemProperty -LiteralPath 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Gemini'
+          $root = $registration.InstallLocation
+          if (!$root -or !(Test-Path -LiteralPath $root)) { throw 'Gemini install location was not registered' }
+          Write-Host "Requested custom location: $requestedDirectory"
+          Write-Host "Registered location: $root"
           Get-ChildItem -LiteralPath $root -Filter 'Gemini*.exe' -Recurse | ForEach-Object {
               Write-Host "Installed $($_.FullName) bytes=$($_.Length) original=$($_.VersionInfo.OriginalFilename) product=$($_.VersionInfo.ProductName) version=$($_.VersionInfo.ProductVersion)"
           }
@@ -129,7 +133,7 @@ jobs:
               if (Test-Path (Join-Path $managerData 'manager.log')) {
                   Get-Content -LiteralPath (Join-Path $managerData 'manager.log') -Encoding utf8 -Tail 8
               }
-              Start-Sleep -Seconds 8
+              Start-Sleep -Seconds 10
               Get-CimInstance Win32_Process -Filter "Name = 'Gemini.exe' OR Name = 'GeminiAppLauncher.exe'" | ForEach-Object {
                   Write-Host "Gemini process pid=$($_.ProcessId) file=$($_.ExecutablePath) proxySwitch=$($_.CommandLine -match '--proxy-server=')"
               }
@@ -139,6 +143,23 @@ jobs:
                   }
               }
               Get-Content -LiteralPath $proxyLog -Tail 25
+              if ($manager.ExitCode -ne 0) { throw 'Proxied launch of the signed Gemini app failed' }
+              $expected = Join-Path $root 'app-1.21.1\Gemini.exe'
+              $running = @(Get-CimInstance Win32_Process -Filter "Name = 'Gemini.exe'" | Where-Object {
+                  $_.ExecutablePath -eq $expected -and $_.CommandLine.Contains("--proxy-server=http://127.0.0.1:$port") -and
+                      $_.CommandLine -notmatch '\s--type='
+              })
+              if ($running.Count -eq 0) { throw 'No versioned Gemini application process with the proxy flag' }
+              $visible = @($running | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue } |
+                  Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero })
+              if ($visible.Count -eq 0) { throw 'Gemini started without a visible main window' }
+              if (!(Select-String -LiteralPath $proxyLog -Pattern '^CONNECT (gemini\.google\.com|accounts\.google\.com) 443
+          } finally {
+              if (!$proxy.HasExited) { $proxy.Kill() }
+          } -Quiet)) {
+                  throw 'Gemini did not send a Gemini or sign-in connection through the selected proxy'
+              }
+              Write-Host 'PASS official Gemini display, versioned executable, and actual proxied HTTPS connection'
           } finally {
               if (!$proxy.HasExited) { $proxy.Kill() }
           }
