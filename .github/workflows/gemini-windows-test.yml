@@ -16,7 +16,7 @@ jobs:
       - name: Check out the verified feature commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 28f7012a10b27ba5e85c66060e3fb6f7833c5e8b
+          ref: 9af89b2e67740ebbb4bfff7d3f4fe409cfe52bb4
           persist-credentials: false
 
       - name: Build the Windows manager
@@ -118,16 +118,25 @@ jobs:
           Copy-Item -LiteralPath $fakeGemini -Destination $fakeAgi
 
           $localAppData = [Environment]::GetFolderPath('LocalApplicationData')
-          $defaultDir = Join-Path $localAppData 'Google\Gemini'
+          $installDir = Join-Path $fixtureDir 'Registered install in a custom folder'
+          $defaultDir = Join-Path $installDir 'app-1.10.0'
+          $olderDir = Join-Path $installDir 'app-1.9.0'
           $defaultGemini = Join-Path $defaultDir 'Gemini.exe'
+          $olderGemini = Join-Path $olderDir 'Gemini.exe'
+          $shim = Join-Path $installDir 'Gemini.exe'
+          $uninstallKey = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Gemini'
+          $appPathsKey = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Gemini.exe'
+          $startMenu = [Environment]::GetFolderPath('Programs')
+          $shortcutPath = Join-Path $startMenu 'Gemini Launcher Integration Test.lnk'
           $dataDir = Join-Path $localAppData 'ChatGPTProxyManager'
           $gemSettings = Join-Path $dataDir 'gemini.ini'
           $agiSettings = Join-Path $dataDir 'antigravity.ini'
-          foreach ($file in @($defaultGemini, $gemSettings, $agiSettings)) {
+          foreach ($file in @($defaultGemini, $gemSettings, $agiSettings, $uninstallKey, $appPathsKey, $shortcutPath)) {
               if (Test-Path -LiteralPath $file) { throw "Test requires unused fixture path: $file" }
           }
-          New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
-          New-Item -ItemType Directory -Path $defaultDir -Force | Out-Null
+          foreach ($folder in @($dataDir, $defaultDir, $olderDir, $startMenu)) {
+              New-Item -ItemType Directory -Path $folder -Force | Out-Null
+          }
           $proxyVars = @('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY')
           $beforeProcess = @{}
           $beforeUser = @{}
@@ -165,7 +174,7 @@ jobs:
           }
           function Stop-Fixture([int]$processId) {
               $child = Get-Process -Id $processId -ErrorAction SilentlyContinue
-              if ($null -ne $child -and $child.Path -in @($defaultGemini, $fakeGemini, $fakeAgi)) {
+              if ($null -ne $child -and $child.Path -in @($defaultGemini, $olderGemini, $fakeGemini, $fakeAgi)) {
                   Stop-Process -Id $processId -Force
                   [void]$child.WaitForExit(4000)
               }
@@ -178,6 +187,19 @@ jobs:
               Assert-Check ($running.Invoke($null, $null) -eq $false) 'Missing native process counted as running'
 
               Copy-Item -LiteralPath $fakeGemini -Destination $defaultGemini
+              Copy-Item -LiteralPath $fakeGemini -Destination $olderGemini
+              Add-Type -OutputAssembly $shim -OutputType WindowsApplication -TypeDefinition @'
+          public class LaunchStub {
+              public static int Main() { return 2; }
+          }
+          '@
+              $detector = $assembly.GetType('ChatGPTProxyManager.GeminiInstallation', $true).GetMethod('FindExecutable')
+              New-Item -Path $appPathsKey -Force | Out-Null
+              Set-Item -LiteralPath $appPathsKey -Value $shim
+              Assert-Check ($detector.Invoke($null, $null) -eq $defaultGemini) 'App Paths failed to resolve the versioned executable'
+              Remove-Item -LiteralPath $appPathsKey
+              New-Item -Path $uninstallKey -Force | Out-Null
+              New-ItemProperty -LiteralPath $uninstallKey -Name InstallLocation -Value $installDir | Out-Null
               $env:HPM_TEST_CAPTURE = Join-Path $fixtureDir 'gemini-default.txt'
               Assert-Check ((Invoke-Manager '--launch-gemini') -eq 0) 'Default install path or browser path migration failed'
               $gemRecord = Get-Content -LiteralPath $env:HPM_TEST_CAPTURE -Encoding utf8
@@ -185,7 +207,7 @@ jobs:
               Assert-RecordedProxy $gemRecord $gemEndpoint $defaultDir
               Assert-Check ($running.Invoke($null, $null) -eq $true) 'Gemini.exe was not detected in this session'
               Assert-Check ((Invoke-Manager '--launch-gemini') -eq 1) 'Duplicate native instance was launched'
-              Write-Host 'PASS missing app handling, migration with existing proxy, default Gemini.exe discovery, and duplicate guard'
+              Write-Host 'PASS missing app handling, migrated proxy, App Paths, custom install registration, version order, and duplicate guard'
 
               $env:HPM_TEST_CAPTURE = Join-Path $fixtureDir 'antigravity.txt'
               @("exePath=$fakeAgi", "proxyAddress=$agiEndpoint") | Set-Content -LiteralPath $agiSettings -Encoding utf8
@@ -197,6 +219,21 @@ jobs:
 
               Stop-Fixture $children[0]
               Assert-Check ($running.Invoke($null, $null) -eq $false) 'Antigravity counted as Gemini'
+              Remove-Item -LiteralPath $uninstallKey
+              $shell = New-Object -ComObject WScript.Shell
+              $shortcut = $shell.CreateShortcut($shortcutPath)
+              $shortcut.TargetPath = $shim
+              $shortcut.Save()
+              $env:HPM_TEST_CAPTURE = Join-Path $fixtureDir 'gemini-shortcut.txt'
+              Assert-Check ((Invoke-Manager '--launch-gemini') -eq 0) 'Start menu shortcut did not resolve to actual Gemini.exe'
+              $shortcutRecord = Get-Content -LiteralPath $env:HPM_TEST_CAPTURE -Encoding utf8
+              $shortcutPid = [int]($shortcutRecord[0].Substring(4))
+              $children += $shortcutPid
+              Assert-RecordedProxy $shortcutRecord $gemEndpoint $defaultDir
+              Stop-Fixture $shortcutPid
+              Remove-Item -LiteralPath $shortcutPath
+              Write-Host 'PASS Start menu shortcut detection through the launcher stub'
+
               $env:HPM_TEST_CAPTURE = Join-Path $fixtureDir 'gemini-custom.txt'
               @("exePath=$fakeGemini", "proxyAddress=$gemEndpoint") | Set-Content -LiteralPath $gemSettings -Encoding utf8
               Assert-Check ((Invoke-Manager '--launch-gemini') -eq 0) 'Gemini failed with a custom Unicode path while Antigravity ran'
@@ -218,6 +255,8 @@ jobs:
           } finally {
               foreach ($processId in $children) { Stop-Fixture $processId }
               foreach ($file in @($defaultGemini, $gemSettings, $agiSettings)) { Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue }
+              foreach ($reg in @($uninstallKey, $appPathsKey)) { Remove-Item -LiteralPath $reg -ErrorAction SilentlyContinue }
+              Remove-Item -LiteralPath $shortcutPath -ErrorAction SilentlyContinue
               Remove-Item Env:\HPM_TEST_CAPTURE -ErrorAction SilentlyContinue
               $proxy1.Stop()
               $proxy2.Stop()
@@ -434,7 +473,7 @@ jobs:
       - name: Upload Windows test ZIP
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: harness-proxy-manager-gemini-desktop-test
+          name: harness-proxy-manager-gemini-autodetection-test
           path: |
             dist/ChatGPTProxyManager.exe
             dist/SHA256.txt
