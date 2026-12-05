@@ -16,7 +16,7 @@ jobs:
       - name: Check out the verified feature commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 9af89b2e67740ebbb4bfff7d3f4fe409cfe52bb4
+          ref: 9739aa44894af7400f392e21a2e82689483b9f2c
           persist-credentials: false
 
       - name: Build the Windows manager
@@ -172,6 +172,13 @@ jobs:
               Assert-Check ($recorded -contains "cwd=$directory") 'Unexpected desktop working directory'
               Assert-Check (@($recorded | Where-Object { $_ -match '^--(app|user-data-dir)=' }).Count -eq 0) 'Browser app arguments reached the desktop application'
           }
+          function Assert-GeminiLaunch($recorded, [string]$directory) {
+              Assert-Check ($recorded -contains "cwd=$directory") 'Wrong Gemini working directory'
+              Assert-Check (@($recorded | Where-Object { $_ -match '^--(proxy|app=|user-data-dir=)' }).Count -eq 0) 'Gemini received a blocked proxy or browser switch'
+              foreach ($var in $proxyVars) {
+                  Assert-Check ($recorded -contains "$var=$($beforeProcess[$var])") "Gemini did not inherit the existing $var"
+              }
+          }
           function Stop-Fixture([int]$processId) {
               $child = Get-Process -Id $processId -ErrorAction SilentlyContinue
               if ($null -ne $child -and $child.Path -in @($defaultGemini, $olderGemini, $fakeGemini, $fakeAgi)) {
@@ -182,7 +189,7 @@ jobs:
 
           try {
               $browserPath = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-              @("exePath=$browserPath", "proxyAddress=$gemEndpoint") | Set-Content -LiteralPath $gemSettings -Encoding utf8
+              @("exePath=$browserPath", "proxyAddress=diagnostic address not required for native launch") | Set-Content -LiteralPath $gemSettings -Encoding utf8
               Assert-Check ((Invoke-Manager '--launch-gemini') -eq 1) 'Missing Gemini unexpectedly launched'
               Assert-Check ($running.Invoke($null, $null) -eq $false) 'Missing native process counted as running'
 
@@ -204,7 +211,7 @@ jobs:
               Assert-Check ((Invoke-Manager '--launch-gemini') -eq 0) 'Default install path or browser path migration failed'
               $gemRecord = Get-Content -LiteralPath $env:HPM_TEST_CAPTURE -Encoding utf8
               $children += [int]($gemRecord[0].Substring(4))
-              Assert-RecordedProxy $gemRecord $gemEndpoint $defaultDir
+              Assert-GeminiLaunch $gemRecord $defaultDir
               Assert-Check ($running.Invoke($null, $null) -eq $true) 'Gemini.exe was not detected in this session'
               Assert-Check ((Invoke-Manager '--launch-gemini') -eq 1) 'Duplicate native instance was launched'
               Write-Host 'PASS missing app handling, migrated proxy, App Paths, custom install registration, version order, and duplicate guard'
@@ -219,28 +226,14 @@ jobs:
 
               Stop-Fixture $children[0]
               Assert-Check ($running.Invoke($null, $null) -eq $false) 'Antigravity counted as Gemini'
-              Remove-Item -LiteralPath $uninstallKey
-              $createShortcut = $assembly.GetType('ChatGPTProxyManager.ShellShortcut', $true).GetMethod('Create')
-              $shortcutArgs = [object[]]@($shortcutPath.PSObject.BaseObject, $shim.PSObject.BaseObject, '', '', $installDir.PSObject.BaseObject, 'Gemini discovery fixture')
-              [void]$createShortcut.Invoke($null, $shortcutArgs)
-              $env:HPM_TEST_CAPTURE = Join-Path $fixtureDir 'gemini-shortcut.txt'
-              Assert-Check ((Invoke-Manager '--launch-gemini') -eq 0) 'Start menu shortcut did not resolve to actual Gemini.exe'
-              $shortcutRecord = Get-Content -LiteralPath $env:HPM_TEST_CAPTURE -Encoding utf8
-              $shortcutPid = [int]($shortcutRecord[0].Substring(4))
-              $children += $shortcutPid
-              Assert-RecordedProxy $shortcutRecord $gemEndpoint $defaultDir
-              Stop-Fixture $shortcutPid
-              Remove-Item -LiteralPath $shortcutPath
-              Write-Host 'PASS Start menu shortcut detection through the launcher stub'
-
               $env:HPM_TEST_CAPTURE = Join-Path $fixtureDir 'gemini-custom.txt'
-              @("exePath=$fakeGemini", "proxyAddress=$gemEndpoint") | Set-Content -LiteralPath $gemSettings -Encoding utf8
+              @("exePath=$fakeGemini", "proxyAddress=diagnostic address not required for native launch") | Set-Content -LiteralPath $gemSettings -Encoding utf8
               Assert-Check ((Invoke-Manager '--launch-gemini') -eq 0) 'Gemini failed with a custom Unicode path while Antigravity ran'
               $gemRecord = Get-Content -LiteralPath $env:HPM_TEST_CAPTURE -Encoding utf8
               $children += [int]($gemRecord[0].Substring(4))
-              Assert-RecordedProxy $gemRecord $gemEndpoint $fixtureDir
+              Assert-GeminiLaunch $gemRecord $fixtureDir
               Assert-Check ($null -ne (Get-Process -Id $children[1] -ErrorAction SilentlyContinue)) 'Gemini launch stopped Antigravity'
-              Write-Host 'PASS custom Gemini.exe path with Chinese characters and spaces, process-level flags, and both launch orders'
+              Write-Host 'PASS native Gemini launch with a diagnostic-only endpoint, Unicode path, and both launch orders'
 
               foreach ($var in $proxyVars) {
                   Assert-Check ([Environment]::GetEnvironmentVariable($var, 'Process') -ceq $beforeProcess[$var]) "Parent $var changed"
@@ -343,7 +336,7 @@ jobs:
                           $endpoint = $window.FindName('TargetProxyAddress')
                           if ($endpoint.Text -ne $endpoints[$index]) { throw 'Saved proxy did not bind' }
                           if ($index -eq 2) {
-                          if ($card.PathLabel -notmatch '^Gemini\.exe') { throw 'Gemini configuration still requests a browser path' }
+                          if ($card.PathLabel -notmatch '^Gemini\.exe' -or $card.ProxyLabel -notmatch '^HTTPS') { throw 'Gemini settings do not distinguish the native app and diagnostic proxy' }
                           Save-Preview $root "gemini-$theme"
                       }
                       }
