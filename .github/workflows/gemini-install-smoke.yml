@@ -1,0 +1,144 @@
+name: Inspect the installed Gemini Windows application
+
+on:
+  push:
+    branches:
+      - build/gemini-native-install
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check out the released Gemini launcher source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: b195615275196c74a23297d2b78a5aca63ab35d6
+          persist-credentials: false
+
+      - name: Build the Windows manager
+        shell: powershell
+        run: .\build\build.ps1
+
+      - name: Inspect and launch the signed Gemini installation
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Join-Path $env:RUNNER_TEMP 'GeminiSetup.exe'
+          & curl.exe --fail --silent --show-error --location --connect-timeout 15 --max-time 150 'https://dl.google.com/release2/Google%20DeepMind/jrago3sbw7xgrkpxfotop5dwxu_1.21.1/GeminiSetup-1.21.1_uncompressed.exe' -o $installer
+          if ($LASTEXITCODE) { throw 'Google installer download failed' }
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash -ne 'A4D3252061DE61D968E7EA4503B20DC37E1966CE2434B9243E05B4C92710BBA9') { throw 'Unexpected Google installer hash' }
+          $signature = Get-AuthenticodeSignature -FilePath $installer
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Google') {
+              throw "Google signature verification failed: $($signature.Status)"
+          }
+          Write-Host "Verified signed Google installer: $($signature.SignerCertificate.Subject)"
+          $setup = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru
+          if (!$setup.WaitForExit(90000)) { $setup.Kill(); throw 'Gemini installer timed out' }
+          if ($setup.ExitCode -ne 0) { throw "Gemini installer exited with $($setup.ExitCode)" }
+
+          $root = Join-Path $env:LOCALAPPDATA 'Google\Gemini'
+          if (!(Test-Path -LiteralPath $root)) { throw 'Expected Google install directory missing' }
+          Get-ChildItem -LiteralPath $root -Filter 'Gemini*.exe' -Recurse | ForEach-Object {
+              Write-Host "Installed $($_.FullName) bytes=$($_.Length) original=$($_.VersionInfo.OriginalFilename) product=$($_.VersionInfo.ProductName) version=$($_.VersionInfo.ProductVersion)"
+          }
+          foreach ($hive in @('HKCU:', 'HKLM:')) {
+              foreach ($base in @('SOFTWARE\Microsoft\Windows\CurrentVersion', 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion')) {
+                  foreach ($app in @('App Paths\Gemini.exe', 'App Paths\GeminiAppLauncher.exe', 'Uninstall\Gemini')) {
+                      $path = Join-Path $hive "$base\$app"
+                      if (Test-Path -LiteralPath $path) {
+                          $key = Get-ItemProperty -LiteralPath $path
+                          Write-Host "Registration $path default=$($key.'(default)') display=$($key.DisplayName) install=$($key.InstallLocation) icon=$($key.DisplayIcon) uninstall=$($key.UninstallString)"
+                      }
+                  }
+              }
+          }
+          $shell = New-Object -ComObject WScript.Shell
+          foreach ($folder in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('CommonPrograms'))) {
+              if (Test-Path -LiteralPath $folder) {
+                  Get-ChildItem -LiteralPath $folder -Filter '*Gemini*.lnk' -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
+                      $shortcut = $shell.CreateShortcut($_.FullName)
+                      Write-Host "Shortcut $($_.Name) -> $($shortcut.TargetPath) arguments=$($shortcut.Arguments) working=$($shortcut.WorkingDirectory)"
+                  }
+              }
+          }
+          $existing = Get-Process -Name Gemini, GeminiAppLauncher, GeminiCrashpadHandler -ErrorAction SilentlyContinue
+          foreach ($process in $existing) {
+              if ($process.Path -and $process.Path.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) {
+                  Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+              }
+          }
+
+          $proxyScript = Join-Path $env:RUNNER_TEMP 'gemini-test-proxy.py'
+          $proxyLog = Join-Path $env:RUNNER_TEMP 'gemini-proxy.log'
+          @'
+          import select, socket, socketserver
+
+          class ConnectProxy(socketserver.StreamRequestHandler):
+              def handle(self):
+                  self.connection.settimeout(10)
+                  line = self.rfile.readline(8192).decode('ascii', 'replace').strip()
+                  parts = line.split()
+                  if len(parts) != 3 or parts[0] != 'CONNECT':
+                      return
+                  host, port = parts[1].rsplit(':', 1)
+                  print("CONNECT", host, port, flush=True)
+                  domains = ("google.com", "googleapis.com", "gstatic.com", "googleusercontent.com", "gemini.google")
+                  if port != "443" or not any(host == domain or host.endswith("." + domain) for domain in domains):
+                      self.connection.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+                      return
+                  while self.rfile.readline(8192) not in (b"", b"\r\n"):
+                      pass
+                  try:
+                      with socket.create_connection((host, int(port)), timeout=7) as upstream:
+                          self.connection.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                          while True:
+                              ready, _, _ = select.select([self.connection, upstream], [], [], 10)
+                              if not ready:
+                                  break
+                              for source in ready:
+                                  data = source.recv(32768)
+                                  if not data:
+                                      return
+                                  (upstream if source is self.connection else self.connection).sendall(data)
+                  except (OSError, TimeoutError):
+                      pass
+
+          with socketserver.ThreadingTCPServer(("127.0.0.1", 0), ConnectProxy) as server:
+              server.daemon_threads = True
+              print(server.server_address[1], flush=True)
+              server.serve_forever()
+          '@ | Set-Content -LiteralPath $proxyScript -Encoding ascii
+          $proxy = Start-Process -FilePath (Get-Command python.exe).Source -ArgumentList ('-u "' + $proxyScript + '"') -RedirectStandardOutput $proxyLog -PassThru
+          try {
+              $port = ''
+              for ($attempt = 0; $attempt -lt 25 -and !$port; $attempt++) {
+                  if (Test-Path -LiteralPath $proxyLog) { $port = Get-Content -LiteralPath $proxyLog -TotalCount 1 }
+                  if (!$port) { Start-Sleep -Milliseconds 200 }
+              }
+              if ($port -notmatch '^\d+$') { throw 'Proxy did not start' }
+              $managerData = Join-Path $env:LOCALAPPDATA 'ChatGPTProxyManager'
+              New-Item -Path $managerData -ItemType Directory -Force | Out-Null
+              @('exePath=', "proxyAddress=127.0.0.1:$port") | Set-Content -LiteralPath (Join-Path $managerData 'gemini.ini') -Encoding utf8
+              $manager = Start-Process -FilePath (Resolve-Path .\dist\ChatGPTProxyManager.exe) -ArgumentList '--launch-gemini' -PassThru
+              if (!$manager.WaitForExit(18000)) { $manager.Kill(); throw 'Manager launch did not complete' }
+              Write-Host "Manager exit code $($manager.ExitCode)"
+              if (Test-Path (Join-Path $managerData 'manager.log')) {
+                  Get-Content -LiteralPath (Join-Path $managerData 'manager.log') -Encoding utf8 -Tail 8
+              }
+              Start-Sleep -Seconds 8
+              Get-CimInstance Win32_Process -Filter "Name = 'Gemini.exe' OR Name = 'GeminiAppLauncher.exe'" | ForEach-Object {
+                  Write-Host "Gemini process pid=$($_.ProcessId) file=$($_.ExecutablePath) proxySwitch=$($_.CommandLine -match '--proxy-server=')"
+              }
+              Get-Process -Name Gemini -ErrorAction SilentlyContinue | ForEach-Object {
+                  if ($_.MainWindowHandle -ne [IntPtr]::Zero) {
+                      Write-Host "Visible Gemini window pid=$($_.Id) title=$($_.MainWindowTitle)"
+                  }
+              }
+              Get-Content -LiteralPath $proxyLog -Tail 25
+          } finally {
+              if (!$proxy.HasExited) { $proxy.Kill() }
+          }
