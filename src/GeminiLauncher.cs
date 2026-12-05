@@ -23,7 +23,7 @@ namespace ChatGPTProxyManager
             return TargetApps.ProcessInSession(Path.GetFileNameWithoutExtension(GeminiInstallation.ExecutableName));
         }
 
-        public static int Launch(string path, Uri proxy)
+        public static int Launch(string path)
         {
             string executable = GeminiInstallation.ResolveExecutable(path);
             if (executable.Length == 0 && !string.IsNullOrWhiteSpace(path))
@@ -41,12 +41,15 @@ namespace ChatGPTProxyManager
                 try
                 {
                     if (IsRunning() == true)
-                        throw new InvalidOperationException("Gemini 已在运行。要重新应用代理，请先从 Gemini 的托盘菜单退出，再启动。");
-                    if (!NetUtil.IsListening(proxy.DnsSafeHost, proxy.Port, 1200))
-                        throw new InvalidOperationException("代理端口 " + proxy.Authority + " 无法连接。请检查 Clash 的 HTTP 或混合端口。");
-
+                        throw new InvalidOperationException("Gemini 已在运行。可从 Gemini 自己的托盘图标打开窗口。");
                     LogBus.Write("Gemini 启动程序：" + executable, LogKind.Detail);
-                    using (Process process = Process.Start(ProxyEndpoint.CreateStartInfo(executable, proxy)))
+                    // The signed Windows client rejects Chromium proxy switches.
+                    var start = new ProcessStartInfo(executable)
+                    {
+                        UseShellExecute = false,
+                        WorkingDirectory = Path.GetDirectoryName(executable)
+                    };
+                    using (Process process = Process.Start(start))
                     {
                         if (process == null) throw new InvalidOperationException("无法创建 Gemini 进程。");
                         if (process.WaitForExit(2500))

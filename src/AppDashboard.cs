@@ -19,7 +19,7 @@ namespace ChatGPTProxyManager
     {
         internal readonly TargetDefinition Definition;
         private string _endpoint, _executable;
-        private string _activity = "";
+        private string _activity;
         private bool _busy, _selected;
         private bool? _running, _reachable;
         private string _probe = "未测试", _latency = "—";
@@ -29,11 +29,13 @@ namespace ChatGPTProxyManager
             Definition = definition;
             _endpoint = endpoint;
             _executable = executable;
+            _activity = definition.UsesSystemRouting ? "启动沿用当前系统网络。代理地址用于 HTTPS 测试。" : "";
         }
 
         public string Name { get { return Definition.Name; } }
         public string Icon { get { return Definition.Icon; } }
         public string PathLabel { get { return Definition.PathLabel; } }
+        public string ProxyLabel { get { return Definition.UsesSystemRouting ? "HTTPS 测试代理地址" : "HTTP 代理地址"; } }
         public bool HasAppLogs { get { return Definition.LogsDirectory != null; } }
         public string LaunchLabel { get { return "启动 " + Name; } }
         public string ConfigureLabel { get { return "配置 " + Name; } }
@@ -219,7 +221,8 @@ namespace ChatGPTProxyManager
         {
             for (int i = 0; i < _cards.Length; i++)
             {
-                entries[i].Text = "通过代理打开 " + _cards[i].Name + "  ·  " + _cards[i].RunText;
+                string action = _cards[i].Definition.UsesSystemRouting ? "打开 " : "通过代理打开 ";
+                entries[i].Text = action + _cards[i].Name + "  ·  " + _cards[i].RunText;
                 entries[i].Enabled = _cards[i].Available;
             }
         }
@@ -274,11 +277,12 @@ namespace ChatGPTProxyManager
                 (action == ProfileAction.Probe ? "正在通过代理访问 " + card.Definition.ProbeUrl.Host + "…" : "正在保存…");
             try
             {
-                Uri proxy = ProxyEndpoint.Parse(card.Endpoint);
+                Uri proxy = action == ProfileAction.Launch && card.Definition.UsesSystemRouting
+                    ? null : ProxyEndpoint.Parse(card.Endpoint);
                 var profile = new TargetProfile(card.Definition)
                 {
                     ExecutablePath = (card.Executable ?? "").Trim(),
-                    ProxyAddress = proxy.Authority
+                    ProxyAddress = proxy == null ? card.Endpoint : proxy.Authority
                 };
                 try
                 {
@@ -294,7 +298,7 @@ namespace ChatGPTProxyManager
                 {
                     int pid = await Task.Run(delegate { return profile.Start(proxy); });
                     card.Running = true;
-                    card.Activity = "已启动 · PID " + pid + " · " + proxy.Authority;
+                    card.Activity = card.Definition.LaunchSummary(pid, proxy);
                     LogBus.Write(card.Name + " " + card.Activity, LogKind.Success);
                 }
                 else if (action == ProfileAction.Probe)
@@ -385,7 +389,8 @@ namespace ChatGPTProxyManager
         private void UpdateHeader(bool? listening)
         {
             _headerAddress.Text = _selected.Name + "  ·  " + _selected.Endpoint;
-            _serviceText.Text = listening.HasValue ? (listening.Value ? "代理服务 开" : "代理服务 关") : "代理服务 待检测";
+            string service = _selected.Definition.UsesSystemRouting ? "探测端口" : "代理服务";
+            _serviceText.Text = service + (listening.HasValue ? (listening.Value ? " 开" : " 关") : " 待检测");
             _serviceDot.HorizontalAlignment = listening == true ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             _serviceDot.SetResourceReference(Shape.FillProperty, listening == true ? "Success" : listening == false ? "Warning" : "Neutral");
         }

@@ -596,10 +596,10 @@
                 <Border Margin="0,0,6,0" Style="{StaticResource Card}">
                   <StackPanel>
                     <TextBlock Text="{Binding ConfigureLabel}" Style="{StaticResource CardTitle}" FontSize="15" />
-                    <TextBlock Text="HTTP 代理地址" Margin="0,12,0,5" Style="{StaticResource FieldLabel}" />
+                    <TextBlock Text="{Binding ProxyLabel}" Margin="0,12,0,5" Style="{StaticResource FieldLabel}" />
                     <TextBox x:Name="TargetProxyAddress" Style="{StaticResource InputBox}"
                              Text="{Binding Endpoint, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding Available}"
-                             AutomationProperties.Name="当前应用 HTTP 代理地址" />
+                             AutomationProperties.Name="{Binding ProxyLabel}" />
                     <TextBlock Text="{Binding PathLabel}" Margin="0,12,0,5" Style="{StaticResource FieldLabel}" />
                     <Grid>
                       <Grid.ColumnDefinitions>
