@@ -1,86 +1,46 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Management;
-using System.Runtime.InteropServices;
 using System.Threading;
-using Microsoft.Win32;
 
 namespace ChatGPTProxyManager
 {
     internal static class GeminiLauncher
     {
-        private sealed class BrowserProcess
+        public const string ExecutableName = "Gemini.exe";
+
+        public static string FindExecutable()
         {
-            public int Id;
-            public string Proxy;
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrEmpty(local)) return "";
+            string path = Path.Combine(local, "Google", "Gemini", ExecutableName);
+            return File.Exists(path) ? path : "";
         }
 
-        public static string FindBrowser()
+        public static string MigrateSavedExecutablePath(string path)
         {
-            foreach (string executable in new[] { "msedge.exe", "chrome.exe" })
-            {
-                foreach (RegistryKey root in new[] { Registry.CurrentUser, Registry.LocalMachine })
-                {
-                    using (RegistryKey key = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + executable))
-                    {
-                        string found = key == null ? null : key.GetValue(null) as string;
-                        if (IsBrowser(found)) return found;
-                    }
-                }
-
-                string suffix = executable == "msedge.exe" ? @"Microsoft\Edge\Application" : @"Google\Chrome\Application";
-                foreach (Environment.SpecialFolder folder in new[] {
-                    Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles,
-                    Environment.SpecialFolder.LocalApplicationData })
-                {
-                    string location = Environment.GetFolderPath(folder);
-                    if (string.IsNullOrWhiteSpace(location)) continue;
-                    string found = Path.Combine(location, suffix, executable);
-                    if (IsBrowser(found)) return found;
-                }
-            }
-            return "";
+            string name;
+            try { name = Path.GetFileName(path.Trim().Trim('"')); }
+            catch (ArgumentException) { return path; }
+            if (string.Equals(name, "msedge.exe", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "chrome.exe", StringComparison.OrdinalIgnoreCase))
+                return "";
+            return path;
         }
 
-        private static bool IsBrowser(string path)
+        public static bool? IsRunning()
         {
-            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path) || !File.Exists(path)) return false;
-            string name = Path.GetFileName(path);
-            return name.Equals("msedge.exe", StringComparison.OrdinalIgnoreCase) ||
-                   name.Equals("chrome.exe", StringComparison.OrdinalIgnoreCase);
+            return TargetApps.ProcessInSession(Path.GetFileNameWithoutExtension(ExecutableName));
         }
 
-        private static string ProfileDirectory(string browserName)
+        public static int Launch(string path, Uri proxy)
         {
-            return Path.Combine(Paths.DataDir, "gemini-browser", Path.GetFileNameWithoutExtension(browserName).ToLowerInvariant());
-        }
+            path = Environment.ExpandEnvironmentVariables((path ?? "").Trim().Trim('"'));
+            if (!Path.IsPathRooted(path) || !File.Exists(path) ||
+                !string.Equals(Path.GetFileName(path), ExecutableName, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("找不到 Gemini.exe。请安装 Gemini Windows 版，或在配置中选择实际的 Gemini.exe。");
 
-        internal static ProcessStartInfo CreateStartInfo(string browser, Uri proxy)
-        {
-            string profile = ProfileDirectory(Path.GetFileName(browser));
-            string flags = "--user-data-dir=\"" + profile + "\" --proxy-server=" + proxy.GetLeftPart(UriPartial.Authority) +
-                " --app=https://gemini.google.com --no-first-run --disable-background-mode";
-            var start = new ProcessStartInfo(browser, flags)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WorkingDirectory = Path.GetDirectoryName(browser)
-            };
-            ProxyEndpoint.SetProcessEnvironment(start, proxy);
-            return start;
-        }
-
-        public static int Launch(string browser, Uri proxy)
-        {
-            if (!IsBrowser(browser))
-                throw new InvalidOperationException("找不到 Edge 或 Chrome。请安装浏览器，或在配置中选择其 EXE。");
-            browser = Path.GetFullPath(browser);
-            if (!NetUtil.IsListening(proxy.DnsSafeHost, proxy.Port, 1200))
-                throw new InvalidOperationException("代理端口 " + proxy.Authority + " 无法连接。");
-
-            string expectedProxy = proxy.GetLeftPart(UriPartial.Authority);
+            path = Path.GetFullPath(path);
             using (var gate = new Mutex(false, @"Local\HarnessProxyManager.GeminiLaunch"))
             {
                 try
@@ -90,95 +50,21 @@ namespace ChatGPTProxyManager
                 catch (AbandonedMutexException) { }
                 try
                 {
-                    string name = Path.GetFileName(browser);
-                    BrowserProcess active = FindProfileProcess(name);
-                    if (active != null && !string.Equals(active.Proxy, expectedProxy, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException("该 Gemini 浏览器仍使用先前的代理。关闭 Gemini 窗口后再应用新的代理地址。");
+                    if (IsRunning() == true)
+                        throw new InvalidOperationException("Gemini 已在运行。要重新应用代理，请先从 Gemini 的托盘菜单退出，再启动。");
+                    if (!NetUtil.IsListening(proxy.DnsSafeHost, proxy.Port, 1200))
+                        throw new InvalidOperationException("代理端口 " + proxy.Authority + " 无法连接。请检查 Clash 的 HTTP 或混合端口。");
 
-                    Directory.CreateDirectory(ProfileDirectory(name));
-                    using (Process process = Process.Start(CreateStartInfo(browser, proxy)))
+                    using (Process process = Process.Start(ProxyEndpoint.CreateStartInfo(path, proxy)))
                     {
-                        if (process == null) throw new InvalidOperationException("无法启动 Gemini 浏览器。");
-                        if (!process.WaitForExit(2200)) return process.Id;
-
-                        // Chromium 把同一专用资料的启动请求转交给已有实例后，新进程会正常退出。
-                        if (process.ExitCode == 0)
-                        {
-                            active = FindProfileProcess(name);
-                            if (active != null && string.Equals(active.Proxy, expectedProxy, StringComparison.OrdinalIgnoreCase))
-                                return active.Id;
-                        }
-                        throw new InvalidOperationException("Gemini 浏览器提前退出，退出码 " + process.ExitCode + "。");
+                        if (process == null) throw new InvalidOperationException("无法创建 Gemini 进程。");
+                        if (process.WaitForExit(2500))
+                            throw new InvalidOperationException("Gemini 启动后很快退出，退出码 " + process.ExitCode + "。");
+                        return process.Id;
                     }
                 }
                 finally { gate.ReleaseMutex(); }
             }
         }
-
-        public static bool? IsRunning()
-        {
-            try { return FindProfileProcess("msedge.exe") != null || FindProfileProcess("chrome.exe") != null; }
-            catch (ManagementException) { return null; }
-            catch (COMException) { return null; }
-            catch (UnauthorizedAccessException) { return null; }
-        }
-
-        private static BrowserProcess FindProfileProcess(string name)
-        {
-            int session;
-            using (var current = Process.GetCurrentProcess()) session = current.SessionId;
-            string profile = ProfileDirectory(name);
-            string query = "SELECT ProcessId, CommandLine FROM Win32_Process WHERE SessionId = " + session +
-                " AND Name = '" + name + "'";
-            using (var search = new ManagementObjectSearcher(query))
-            using (ManagementObjectCollection processes = search.Get())
-            {
-                foreach (ManagementBaseObject process in processes)
-                using (process)
-                {
-                    string command = process["CommandLine"] as string;
-                    if (string.IsNullOrEmpty(command)) continue;
-                    string[] args = SplitCommandLine(command);
-                    if (GetSwitch(args, "--type") != null) continue;
-                    string candidate = GetSwitch(args, "--user-data-dir");
-                    if (string.Equals(candidate, profile, StringComparison.OrdinalIgnoreCase))
-                        return new BrowserProcess { Id = Convert.ToInt32(process["ProcessId"]), Proxy = GetSwitch(args, "--proxy-server") };
-                }
-            }
-            return null;
-        }
-
-        internal static string GetSwitch(string[] args, string name)
-        {
-            for (int i = 1; i < args.Length; i++)
-            {
-                if (args[i].StartsWith(name + "=", StringComparison.OrdinalIgnoreCase))
-                    return args[i].Substring(name.Length + 1);
-                if (args[i].Equals(name, StringComparison.OrdinalIgnoreCase))
-                    return i + 1 < args.Length ? args[i + 1] : "";
-            }
-            return null;
-        }
-
-        private static string[] SplitCommandLine(string command)
-        {
-            int count;
-            IntPtr buffer = CommandLineToArgvW(command, out count);
-            if (buffer == IntPtr.Zero) return new string[0];
-            try
-            {
-                var args = new string[count];
-                for (int i = 0; i < count; i++)
-                    args[i] = Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, i * IntPtr.Size));
-                return args;
-            }
-            finally { LocalFree(buffer); }
-        }
-
-        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-        private static extern IntPtr CommandLineToArgvW(string command, out int count);
-
-        [DllImport("kernel32.dll")]
-        private static extern IntPtr LocalFree(IntPtr memory);
     }
 }

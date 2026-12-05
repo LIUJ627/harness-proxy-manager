@@ -112,9 +112,11 @@ ChatGPT 桌面版是 MSIX 打包应用（包名 `OpenAI.Codex`），内部同时
 | --- | --- | --- |
 | ChatGPT | 保留 MSIX / EXE 启动与一键快捷方式功能，默认 `127.0.0.1:7897` | HTTP CONNECT 到 `chatgpt.com:443` |
 | Antigravity | 自动找程序或手动选择 `Antigravity.exe`，默认 `127.0.0.1:7890` | 通过代理访问 `https://generativelanguage.googleapis.com/` |
-| Gemini | 默认查找 Edge 或 Chrome，也可在配置中选浏览器 EXE。默认代理为 `127.0.0.1:7890` | 通过代理访问 `https://gemini.google.com/` |
+| Gemini | 自动查找 Gemini Windows 版，也可手动选择 `Gemini.exe`。默认代理为 `127.0.0.1:7890` | 通过代理访问 `https://gemini.google.com/` |
 
-Gemini 通过浏览器的 `--app`、`--proxy-server` 和独立 `--user-data-dir` 打开 Web 窗口。Edge 和 Chrome 各有自己的 Gemini 浏览器资料目录，登录状态保存在对应目录。若已运行的 Gemini 窗口还在用旧代理，关闭后再次启动以应用新地址。HTTPS 延迟包含隧道、TLS 和目标站点返回响应的时间，HTTP 状态码会同时显示。
+Gemini 默认从 `%LOCALAPPDATA%\Google\Gemini\Gemini.exe` 启动。管理器将 `--proxy-server` 和代理环境变量传给 Gemini 进程。若 Gemini 已在运行，请先从 Gemini 的托盘菜单退出，再用管理器启动以应用代理。旧版本保存的 Edge 或 Chrome 路径会恢复到自动检测，代理地址继续沿用。
+
+HTTPS 延迟包含隧道、TLS 和目标站点返回响应的时间，HTTP 状态码会同时显示。
 
 右上角 **×** 将管理器隐藏到托盘。右键托盘可以分别通过代理启动三个应用并查看运行状态。双击恢复主窗口。
 
@@ -123,7 +125,7 @@ Gemini 通过浏览器的 `--app`、`--proxy-server` 和独立 `--user-data-dir`
 - Windows 10 19041+ 或 Windows 11（x64）
 - .NET Framework 4.8 —— Windows 10 1903 之后与 Windows 11 **系统自带**，无需另外安装
 - 一个正在运行的本地代理客户端（Clash Verge / mihomo / sing-box / v2rayN 等，占一个本地 HTTP 混合端口即可）
-- 使用对应功能时安装 ChatGPT 桌面版、Antigravity，或用于打开 Gemini 的 Edge / Chrome。
+- 按需安装 ChatGPT 桌面版、Antigravity 或 Gemini Windows 版。
 
 ### 卸载 / 还原
 
@@ -215,7 +217,7 @@ ChatGPTProxyManager.exe --enable     # 一键开启
 ChatGPTProxyManager.exe --restore    # 一键还原
 ChatGPTProxyManager.exe --launch     # 静默带代理启动 ChatGPT（快捷方式使用）
 ChatGPTProxyManager.exe --launch-antigravity # 按保存的配置启动 Antigravity
-ChatGPTProxyManager.exe --launch-gemini      # 按保存的配置打开 Gemini Web 窗口
+ChatGPTProxyManager.exe --launch-gemini      # 按保存的代理配置启动 Gemini Windows 版
 ```
 
 ## 工作原理（给好奇的人）
@@ -291,7 +293,7 @@ cd macos && scripts/build-app.sh    # 输出 macos/build/ChatGPT 代理助手.ap
 
 Harness Proxy Manager launches **ChatGPT, Antigravity, and Gemini** through a local proxy on Windows.
 ChatGPT supports MSIX activation and shortcut integration. Antigravity gets proxy settings in its own
-process, and Gemini opens in an Edge or Chrome window with a dedicated browser profile. The dashboard
+process, and the Gemini Windows executable gets its proxy settings at launch. The dashboard
 offers individual proxy settings, connectivity checks, and launch shortcuts in the system tray.
 
 **A native macOS version (SwiftUI, zero dependencies) is also included** in [`macos/`](macos/README.md):

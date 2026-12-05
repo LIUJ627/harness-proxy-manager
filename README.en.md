@@ -114,9 +114,11 @@ The status bar shows the selected proxy endpoint, whether the external proxy por
 | --- | --- | --- |
 | ChatGPT | MSIX or EXE launch and desktop shortcuts, default `127.0.0.1:7897` | HTTP CONNECT to `chatgpt.com:443` |
 | Antigravity | Auto-detect or select `Antigravity.exe`, default `127.0.0.1:7890` | Proxied HTTPS to `https://generativelanguage.googleapis.com/` |
-| Gemini | Edge or Chrome with automatic detection or a custom executable path, default `127.0.0.1:7890` | Proxied HTTPS to `https://gemini.google.com/` |
+| Gemini | Auto-detect the Gemini Windows app or select `Gemini.exe`, default `127.0.0.1:7890` | Proxied HTTPS to `https://gemini.google.com/` |
 
-Gemini opens in a browser app window using `--app`, `--proxy-server`, and a separate `--user-data-dir` for each browser. Sign-ins are stored in that browser's Gemini profile. Close the Gemini window before applying a different proxy to an active profile. The HTTPS probe measures the tunnel, TLS handshake, and the time to receive the site's response and displays the HTTP status.
+The default Gemini path is `%LOCALAPPDATA%\Google\Gemini\Gemini.exe`. The manager passes `--proxy-server` and proxy environment variables to the Gemini process. If Gemini is already running, quit it from its notification-area menu before starting it through the manager to apply the proxy. Existing Edge or Chrome paths reset to automatic detection, and the saved proxy address carries over.
+
+The HTTPS probe measures the tunnel, TLS handshake, and the time to receive the site's response and displays the HTTP status.
 
 Click **×** to hide the manager. The notification-area menu shows each app's status and provides a proxied launch action for each. Double-click the icon to reopen the window.
 
@@ -126,7 +128,7 @@ Click **×** to hide the manager. The notification-area menu shows each app's st
 - .NET Framework 4.8 — **included with** Windows 10 1903+ and Windows 11
 - A running local proxy client (Clash Verge / mihomo / sing-box / v2rayN …) listening on a local
   HTTP/mixed port
-- Install ChatGPT, Antigravity, or Edge / Chrome for Gemini, according to the app you use.
+- Install the Windows version of ChatGPT, Antigravity, or Gemini as needed.
 
 ### Uninstall / revert
 
@@ -178,7 +180,7 @@ ChatGPTProxyManager.exe --enable     # one-click enable
 ChatGPTProxyManager.exe --restore    # one-click restore
 ChatGPTProxyManager.exe --launch     # silently start ChatGPT proxied (used by shortcuts)
 ChatGPTProxyManager.exe --launch-antigravity # launch Antigravity with its saved profile
-ChatGPTProxyManager.exe --launch-gemini      # open the proxied Gemini web window
+ChatGPTProxyManager.exe --launch-gemini      # start the Gemini Windows app with the saved proxy
 ```
 
 ## How it works
