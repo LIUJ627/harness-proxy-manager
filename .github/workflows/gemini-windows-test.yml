@@ -16,14 +16,14 @@ jobs:
       - name: Check out the verified feature commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 3b1831e219098a9c3af3bbcebc15a521f3a809a9
+          ref: 28f7012a10b27ba5e85c66060e3fb6f7833c5e8b
           persist-credentials: false
 
       - name: Build the Windows manager
         shell: powershell
         run: .\build\build.ps1
 
-      - name: Verify Gemini launch, isolation, and proxy probes
+      - name: Verify native Gemini launch, path migration, and proxy probes
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -35,8 +35,6 @@ jobs:
           $probe = $assembly.GetType('ChatGPTProxyManager.HttpsProxyProbe', $true)
           $target = $assembly.GetType('ChatGPTProxyManager.TargetApps', $true).GetField('Gemini').GetValue($null)
           $site = $target.GetType().GetField('ProbeUrl').GetValue($target)
-          $flags = [Reflection.BindingFlags]'Static, NonPublic'
-          $makeStartInfo = $launcher.GetMethod('CreateStartInfo', $flags)
           $running = $launcher.GetMethod('IsRunning')
           function Assert-Check([bool]$condition, [string]$message) {
               if (!$condition) { throw $message }
@@ -91,33 +89,45 @@ jobs:
               } finally { $proxy.Dispose() }
           }
 
-          $fixtureDir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'fake browser executables') -Force
-          $fakeEdge = Join-Path $fixtureDir.FullName 'msedge.exe'
-          $fakeChrome = Join-Path $fixtureDir.FullName 'chrome.exe'
-          $fakeAgi = Join-Path $fixtureDir.FullName 'Antigravity.exe'
-          Add-Type -OutputAssembly $fakeEdge -OutputType WindowsApplication -TypeDefinition @'
+          $fixtureFolder = ([string][char]0x6d4b) + [char]0x8bd5 + ' Custom Gemini'
+          $fixtureDir = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP $fixtureFolder) -Force).FullName
+          $fakeGemini = Join-Path $fixtureDir 'Gemini.exe'
+          $fakeAgi = Join-Path $fixtureDir 'Antigravity.exe'
+          Add-Type -OutputAssembly $fakeGemini -OutputType WindowsApplication -TypeDefinition @'
           using System;
           using System.Diagnostics;
           using System.IO;
           using System.Text;
           using System.Threading;
-          public class BrowserFixture {
+          public class DesktopFixture {
               public static void Main(string[] args) {
-                  string prefix = Environment.GetEnvironmentVariable("HPM_TEST_CAPTURE");
-                  if (!String.IsNullOrEmpty(prefix)) {
+                  string capture = Environment.GetEnvironmentVariable("HPM_TEST_CAPTURE");
+                  if (!String.IsNullOrEmpty(capture)) {
                       var info = new StringBuilder();
                       info.AppendLine("pid=" + Process.GetCurrentProcess().Id);
+                      info.AppendLine("cwd=" + Environment.CurrentDirectory);
                       foreach (var arg in args) info.AppendLine(arg);
                       foreach (var name in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY" })
                           info.AppendLine(name + "=" + Environment.GetEnvironmentVariable(name));
-                      File.WriteAllText(prefix, info.ToString());
+                      File.WriteAllText(capture, info.ToString(), Encoding.UTF8);
                   }
-                  Thread.Sleep(25000);
+                  Thread.Sleep(40000);
               }
           }
           '@
-          Copy-Item -LiteralPath $fakeEdge -Destination $fakeChrome
-          Copy-Item -LiteralPath $fakeEdge -Destination $fakeAgi
+          Copy-Item -LiteralPath $fakeGemini -Destination $fakeAgi
+
+          $localAppData = [Environment]::GetFolderPath('LocalApplicationData')
+          $defaultDir = Join-Path $localAppData 'Google\Gemini'
+          $defaultGemini = Join-Path $defaultDir 'Gemini.exe'
+          $dataDir = Join-Path $localAppData 'ChatGPTProxyManager'
+          $gemSettings = Join-Path $dataDir 'gemini.ini'
+          $agiSettings = Join-Path $dataDir 'antigravity.ini'
+          foreach ($file in @($defaultGemini, $gemSettings, $agiSettings)) {
+              if (Test-Path -LiteralPath $file) { throw "Test requires unused fixture path: $file" }
+          }
+          New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+          New-Item -ItemType Directory -Path $defaultDir -Force | Out-Null
           $proxyVars = @('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY')
           $beforeProcess = @{}
           $beforeUser = @{}
@@ -133,12 +143,8 @@ jobs:
           $proxy2.Start()
           $gemEndpoint = "127.0.0.1:$($proxy1.LocalEndpoint.Port)"
           $agiEndpoint = "127.0.0.1:$($proxy2.LocalEndpoint.Port)"
-          $dataDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ChatGPTProxyManager'
-          New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
-          $gemSettings = Join-Path $dataDir 'gemini.ini'
-          $agiSettings = Join-Path $dataDir 'antigravity.ini'
           $children = @()
-          $writtenFiles = @()
+
           function Invoke-Manager([string]$argument) {
               $process = Start-Process -FilePath $exe -ArgumentList $argument -PassThru
               if (!$process.WaitForExit(12000)) {
@@ -147,62 +153,58 @@ jobs:
               }
               return $process.ExitCode
           }
-          function Assert-RecordedProxy([string]$file, [string]$endpoint) {
-              $recorded = Get-Content -LiteralPath $file
+          function Assert-RecordedProxy($recorded, [string]$endpoint, [string]$directory) {
               foreach ($var in @('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY')) {
                   Assert-Check ($recorded -contains "$var=http://$endpoint") "$var was not set on child"
               }
-              Assert-Check ($recorded -contains 'NO_PROXY=localhost,127.0.0.1,::1') 'Loopback bypass is missing'
-              Assert-Check ($recorded -contains "--proxy-server=http://$endpoint") 'Browser proxy flag is missing'
+              Assert-Check ($recorded -contains 'NO_PROXY=localhost,127.0.0.1,::1') 'Loopback environment bypass is missing'
+              Assert-Check ($recorded -contains "--proxy-server=http://$endpoint") 'Desktop proxy flag is missing'
+              Assert-Check ($recorded -contains '--proxy-bypass-list=localhost;127.0.0.1;[::1]') 'Desktop loopback flag is missing'
+              Assert-Check ($recorded -contains "cwd=$directory") 'Unexpected desktop working directory'
+              Assert-Check (@($recorded | Where-Object { $_ -match '^--(app|user-data-dir)=' }).Count -eq 0) 'Browser app arguments reached the desktop application'
           }
           function Stop-Fixture([int]$processId) {
               $child = Get-Process -Id $processId -ErrorAction SilentlyContinue
-              if ($null -ne $child -and $child.Path -in @($fakeEdge, $fakeAgi, $fakeChrome)) {
+              if ($null -ne $child -and $child.Path -in @($defaultGemini, $fakeGemini, $fakeAgi)) {
                   Stop-Process -Id $processId -Force
                   [void]$child.WaitForExit(4000)
               }
           }
+
           try {
-              $uri = [uri]("http://$gemEndpoint")
-              $edgeStart = $makeStartInfo.Invoke($null, [object[]]@($fakeEdge.PSObject.BaseObject, $uri.PSObject.BaseObject))
-              $chromeStart = $makeStartInfo.Invoke($null, [object[]]@($fakeChrome.PSObject.BaseObject, $uri.PSObject.BaseObject))
-              Assert-Check ($edgeStart.Arguments.Contains('\gemini-browser\msedge"')) 'Edge isolated profile missing'
-              Assert-Check ($chromeStart.Arguments.Contains('\gemini-browser\chrome"')) 'Chrome isolated profile missing'
-              Assert-Check ($edgeStart.Arguments.Contains('--app=https://gemini.google.com')) 'Incorrect app window URL'
+              $browserPath = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+              @("exePath=$browserPath", "proxyAddress=$gemEndpoint") | Set-Content -LiteralPath $gemSettings -Encoding utf8
+              Assert-Check ((Invoke-Manager '--launch-gemini') -eq 1) 'Missing Gemini unexpectedly launched'
+              Assert-Check ($running.Invoke($null, $null) -eq $false) 'Missing native process counted as running'
 
-              $browser = Start-Process -FilePath $fakeEdge -ArgumentList ('--user-data-dir="' + (Join-Path $fixtureDir.FullName 'other profile') + '"') -PassThru
-              $children += $browser.Id
-              Assert-Check ($running.Invoke($null, $null) -eq $false) 'Unrelated browser profile counted as Gemini'
-
-              @("exePath=$fakeEdge", "proxyAddress=$gemEndpoint") | Set-Content -LiteralPath $gemSettings -Encoding utf8
-              $writtenFiles += $gemSettings
-              @("exePath=$fakeAgi", "proxyAddress=$agiEndpoint") | Set-Content -LiteralPath $agiSettings -Encoding utf8
-              $writtenFiles += $agiSettings
-              $env:HPM_TEST_CAPTURE = Join-Path $fixtureDir.FullName 'gemini.txt'
-              Assert-Check ((Invoke-Manager '--launch-gemini') -eq 0) 'Gemini CLI entry point failed'
-              $gemRecord = Get-Content -LiteralPath $env:HPM_TEST_CAPTURE
+              Copy-Item -LiteralPath $fakeGemini -Destination $defaultGemini
+              $env:HPM_TEST_CAPTURE = Join-Path $fixtureDir 'gemini-default.txt'
+              Assert-Check ((Invoke-Manager '--launch-gemini') -eq 0) 'Default install path or browser path migration failed'
+              $gemRecord = Get-Content -LiteralPath $env:HPM_TEST_CAPTURE -Encoding utf8
               $children += [int]($gemRecord[0].Substring(4))
-              Assert-RecordedProxy $env:HPM_TEST_CAPTURE $gemEndpoint
-              Assert-Check ($gemRecord -contains '--app=https://gemini.google.com') 'Child did not receive app mode'
-              Assert-Check ($running.Invoke($null, $null) -eq $true) 'Gemini profile was not detected'
+              Assert-RecordedProxy $gemRecord $gemEndpoint $defaultDir
+              Assert-Check ($running.Invoke($null, $null) -eq $true) 'Gemini.exe was not detected in this session'
+              Assert-Check ((Invoke-Manager '--launch-gemini') -eq 1) 'Duplicate native instance was launched'
+              Write-Host 'PASS missing app handling, migration with existing proxy, default Gemini.exe discovery, and duplicate guard'
 
-              $env:HPM_TEST_CAPTURE = Join-Path $fixtureDir.FullName 'antigravity.txt'
+              $env:HPM_TEST_CAPTURE = Join-Path $fixtureDir 'antigravity.txt'
+              @("exePath=$fakeAgi", "proxyAddress=$agiEndpoint") | Set-Content -LiteralPath $agiSettings -Encoding utf8
               Assert-Check ((Invoke-Manager '--launch-antigravity') -eq 0) 'Antigravity could not start after Gemini'
-              $agiRecord = Get-Content -LiteralPath $env:HPM_TEST_CAPTURE
+              $agiRecord = Get-Content -LiteralPath $env:HPM_TEST_CAPTURE -Encoding utf8
               $children += [int]($agiRecord[0].Substring(4))
-              Assert-RecordedProxy $env:HPM_TEST_CAPTURE $agiEndpoint
+              Assert-RecordedProxy $agiRecord $agiEndpoint $fixtureDir
               Assert-Check ($running.Invoke($null, $null) -eq $true) 'Antigravity launch interrupted Gemini'
-              @("exePath=$fakeEdge", "proxyAddress=$agiEndpoint") | Set-Content -LiteralPath $gemSettings -Encoding utf8
-              Assert-Check ((Invoke-Manager '--launch-gemini') -eq 1) 'Active Gemini silently accepted a different proxy'
-              Stop-Fixture $children[1]
-              Assert-Check ($running.Invoke($null, $null) -eq $false) 'Ordinary browser masked the closed Gemini profile'
-              $env:HPM_TEST_CAPTURE = Join-Path $fixtureDir.FullName 'gemini-restart.txt'
-              Assert-Check ((Invoke-Manager '--launch-gemini') -eq 0) 'Gemini could not launch while Antigravity ran'
-              $retry = Get-Content -LiteralPath $env:HPM_TEST_CAPTURE
-              $children += [int]($retry[0].Substring(4))
-              Assert-RecordedProxy $env:HPM_TEST_CAPTURE $agiEndpoint
-              Assert-Check ($null -ne (Get-Process -Id $children[2] -ErrorAction SilentlyContinue)) 'Gemini launch stopped Antigravity'
-              Write-Host 'PASS Edge and Chrome profiles, complete child arguments, dual launch order, proxy changes, and WMI identification'
+
+              Stop-Fixture $children[0]
+              Assert-Check ($running.Invoke($null, $null) -eq $false) 'Antigravity counted as Gemini'
+              $env:HPM_TEST_CAPTURE = Join-Path $fixtureDir 'gemini-custom.txt'
+              @("exePath=$fakeGemini", "proxyAddress=$gemEndpoint") | Set-Content -LiteralPath $gemSettings -Encoding utf8
+              Assert-Check ((Invoke-Manager '--launch-gemini') -eq 0) 'Gemini failed with a custom Unicode path while Antigravity ran'
+              $gemRecord = Get-Content -LiteralPath $env:HPM_TEST_CAPTURE -Encoding utf8
+              $children += [int]($gemRecord[0].Substring(4))
+              Assert-RecordedProxy $gemRecord $gemEndpoint $fixtureDir
+              Assert-Check ($null -ne (Get-Process -Id $children[1] -ErrorAction SilentlyContinue)) 'Gemini launch stopped Antigravity'
+              Write-Host 'PASS custom Gemini.exe path with Chinese characters and spaces, process-level flags, and both launch orders'
 
               foreach ($var in $proxyVars) {
                   Assert-Check ([Environment]::GetEnvironmentVariable($var, 'Process') -ceq $beforeProcess[$var]) "Parent $var changed"
@@ -212,10 +214,10 @@ jobs:
               foreach ($property in @('ProxyEnable','ProxyServer','ProxyOverride','AutoConfigURL')) {
                   Assert-Check ($after.$property -ceq $beforeProxy.$property) "System proxy value $property changed"
               }
-              Write-Host 'PASS user environment and system proxy unchanged'
+              Write-Host 'PASS user environment and system proxy were preserved'
           } finally {
               foreach ($processId in $children) { Stop-Fixture $processId }
-              foreach ($file in $writtenFiles) { Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue }
+              foreach ($file in @($defaultGemini, $gemSettings, $agiSettings)) { Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue }
               Remove-Item Env:\HPM_TEST_CAPTURE -ErrorAction SilentlyContinue
               $proxy1.Stop()
               $proxy2.Stop()
@@ -302,7 +304,10 @@ jobs:
                           }
                           $endpoint = $window.FindName('TargetProxyAddress')
                           if ($endpoint.Text -ne $endpoints[$index]) { throw 'Saved proxy did not bind' }
-                          if ($index -eq 2) { Save-Preview $root "gemini-$theme" }
+                          if ($index -eq 2) {
+                          if ($card.PathLabel -notmatch '^Gemini\.exe') { throw 'Gemini configuration still requests a browser path' }
+                          Save-Preview $root "gemini-$theme"
+                      }
                       }
                       Set-Viewport $root 860 680
                   }
@@ -429,7 +434,7 @@ jobs:
       - name: Upload Windows test ZIP
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: harness-proxy-manager-gemini-windows-test
+          name: harness-proxy-manager-gemini-desktop-test
           path: |
             dist/ChatGPTProxyManager.exe
             dist/SHA256.txt

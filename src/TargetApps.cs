@@ -21,6 +21,7 @@ namespace ChatGPTProxyManager
         public string PathLabel;
         public Uri ProbeUrl;
         public Func<string> FindExecutable;
+        public Func<string, string> MigrateSavedExecutablePath;
         public Func<string, Uri, int> Launch;
         public Func<bool?> IsRunning;
         public Func<string> LogsDirectory;
@@ -51,17 +52,18 @@ namespace ChatGPTProxyManager
         public static readonly TargetDefinition Gemini = new TargetDefinition
         {
             Name = "Gemini", ProfileFile = "gemini.ini", DefaultEndpoint = "127.0.0.1:7890",
-            LaunchArgument = "--launch-gemini", BrowseFilter = "Edge / Chrome|msedge.exe;chrome.exe",
-            PathLabel = "浏览器路径（留空自动查找 Edge / Chrome）",
+            LaunchArgument = "--launch-gemini", BrowseFilter = "Gemini Windows (Gemini.exe)|Gemini.exe",
+            PathLabel = "Gemini.exe 路径（留空自动查找）",
             Icon = "M9,1 C9,5 12,9 17,9 C12,9 9,13 9,17 C9,13 5,9 1,9 C5,9 9,5 9,1 Z",
             ProbeUrl = new Uri("https://gemini.google.com/"),
-            FindExecutable = GeminiLauncher.FindBrowser, Launch = GeminiLauncher.Launch,
+            FindExecutable = GeminiLauncher.FindExecutable, Launch = GeminiLauncher.Launch,
+            MigrateSavedExecutablePath = GeminiLauncher.MigrateSavedExecutablePath,
             IsRunning = GeminiLauncher.IsRunning
         };
 
         public static readonly TargetDefinition[] All = { ChatGPT, Antigravity, Gemini };
 
-        private static bool? ProcessInSession(string name)
+        internal static bool? ProcessInSession(string name)
         {
             try
             {
@@ -113,6 +115,8 @@ namespace ChatGPTProxyManager
                     if (key == "exePath") profile.ExecutablePath = value;
                     else if (key == "proxyAddress") profile.ProxyAddress = value;
                 }
+                if (target.MigrateSavedExecutablePath != null)
+                    profile.ExecutablePath = target.MigrateSavedExecutablePath(profile.ExecutablePath);
             }
             catch (IOException ex) { LogBus.Write(target.Name + " 设置读取失败：" + ex.Message, LogKind.Warn); }
             catch (UnauthorizedAccessException ex) { LogBus.Write(target.Name + " 设置读取失败：" + ex.Message, LogKind.Warn); }
@@ -161,11 +165,19 @@ namespace ChatGPTProxyManager
             return proxy;
         }
 
-        public static void SetProcessEnvironment(ProcessStartInfo start, Uri proxy)
+        public static ProcessStartInfo CreateStartInfo(string path, Uri proxy)
         {
             string url = proxy.GetLeftPart(UriPartial.Authority);
+            var start = new ProcessStartInfo(path,
+                "--proxy-server=" + url + " --proxy-bypass-list=localhost;127.0.0.1;[::1]")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = Path.GetDirectoryName(path)
+            };
             foreach (string variable in EnvUtil.ProxyVarNames) start.EnvironmentVariables[variable] = url;
             start.EnvironmentVariables["NO_PROXY"] = "localhost,127.0.0.1,::1";
+            return start;
         }
     }
 

@@ -11,7 +11,7 @@ The Windows version builds as a single executable using C# and WPF. The macOS di
 [![.NET](https://img.shields.io/badge/dependency-built--in%20.NET%20Framework%204.8-8b5cf6?style=flat-square)](#requirements)
 [![License](https://img.shields.io/badge/license-MIT-3ddc97?style=flat-square)](LICENSE)
 
-<img src="docs/themes.png" alt="Light and dark themes" width="900">
+<img src="docs/theme-light.png" alt="Harness Proxy Manager dashboard with three apps" width="900">
 
 ---
 
@@ -73,19 +73,19 @@ And MSIX packaged-app shortcuts **cannot carry launch arguments**. That is the r
 | 🌐 **Editable proxy + real test** | Host/port are editable and remembered; "Test connectivity" performs an HTTP `CONNECT` to `chatgpt.com:443` instead of merely probing the port |
 | 🎨 **Three themes** | Light (default) / dark / follow system; the choice is remembered and live-follows Windows theme changes |
 | 🔑 **Sign-in redirect fallback** | Newer builds open the sign-in page in the default browser, and Edge/Chrome only honour the system proxy. On launch the tool briefly enables the system proxy (a **20-second window** restored by a separate helper process) so the browser redirect isn't blocked — everything reverts automatically, invisible to other apps |
-| 🖥️ **Native-feeling UI** | Borderless window with Windows 11 Mica material, custom title bar and icon; light theme uses a uniform canvas with soft card shadows |
+| 🖥️ **App dashboard** | Cards for ChatGPT, Antigravity, and Gemini with individual settings and launch buttons. Supports light, dark, and system themes. |
 | 📜 **Run log** | Every action is logged, one-click copy, history kept in `manager.log` — no guessing when diagnosing |
 | ⌨️ **CLI switches** | `--launch` / `--enable` / `--restore` / `--test` / `--detect` for scripting or integration |
-| 🪶 **Zero dependencies** | ~460 KB, one exe, compiled with the in-box `csc.exe` — no .NET SDK, no Python, no third-party libraries |
+| 🪶 **Single executable** | About 510 KB, built with the in-box `csc.exe` and runs on Windows' .NET Framework 4.8 |
 | 🔄 **Survives app updates** | Resolves the MSIX package identity and install path dynamically — a Store update of ChatGPT needs no changes |
 
 ## Screenshots
 
-**Light theme (default)**
+**Light theme · ChatGPT settings**
 
 ![Light theme](docs/theme-light.png)
 
-**Dark theme**
+**Dark theme · Gemini settings**
 
 ![Dark theme](docs/theme-dark.png)
 
@@ -114,9 +114,11 @@ The status bar shows the selected proxy endpoint, whether the external proxy por
 | --- | --- | --- |
 | ChatGPT | MSIX or EXE launch and desktop shortcuts, default `127.0.0.1:7897` | HTTP CONNECT to `chatgpt.com:443` |
 | Antigravity | Auto-detect or select `Antigravity.exe`, default `127.0.0.1:7890` | Proxied HTTPS to `https://generativelanguage.googleapis.com/` |
-| Gemini | Edge or Chrome with automatic detection or a custom executable path, default `127.0.0.1:7890` | Proxied HTTPS to `https://gemini.google.com/` |
+| Gemini | Auto-detect the Gemini Windows app or select `Gemini.exe`, default `127.0.0.1:7890` | Proxied HTTPS to `https://gemini.google.com/` |
 
-Gemini opens in a browser app window using `--app`, `--proxy-server`, and a separate `--user-data-dir` for each browser. Sign-ins are stored in that browser's Gemini profile. Close the Gemini window before applying a different proxy to an active profile. The HTTPS probe measures the tunnel, TLS handshake, and the time to receive the site's response and displays the HTTP status.
+The default Gemini path is `%LOCALAPPDATA%\Google\Gemini\Gemini.exe`. The manager passes `--proxy-server` and proxy environment variables to the Gemini process. If Gemini is already running, quit it from its notification-area menu before starting it through the manager to apply the proxy. Existing Edge or Chrome paths reset to automatic detection, and the saved proxy address carries over.
+
+The HTTPS probe measures the tunnel, TLS handshake, and the time to receive the site's response and displays the HTTP status.
 
 Click **×** to hide the manager. The notification-area menu shows each app's status and provides a proxied launch action for each. Double-click the icon to reopen the window.
 
@@ -126,7 +128,7 @@ Click **×** to hide the manager. The notification-area menu shows each app's st
 - .NET Framework 4.8 — **included with** Windows 10 1903+ and Windows 11
 - A running local proxy client (Clash Verge / mihomo / sing-box / v2rayN …) listening on a local
   HTTP/mixed port
-- Install ChatGPT, Antigravity, or Edge / Chrome for Gemini, according to the app you use.
+- Install the Windows version of ChatGPT, Antigravity, or Gemini as needed.
 
 ### Uninstall / revert
 
@@ -178,7 +180,7 @@ ChatGPTProxyManager.exe --enable     # one-click enable
 ChatGPTProxyManager.exe --restore    # one-click restore
 ChatGPTProxyManager.exe --launch     # silently start ChatGPT proxied (used by shortcuts)
 ChatGPTProxyManager.exe --launch-antigravity # launch Antigravity with its saved profile
-ChatGPTProxyManager.exe --launch-gemini      # open the proxied Gemini web window
+ChatGPTProxyManager.exe --launch-gemini      # start the Gemini Windows app with the saved proxy
 ```
 
 ## How it works
@@ -199,9 +201,8 @@ ChatGPTProxyManager.exe
 - Stack: C# 5 + WPF (XAML loaded at runtime via `XamlReader`) + the in-box `csc.exe`. **No third-party dependencies.**
 - Themes: two palette dictionaries (`src/ThemeLight.xaml` / `src/ThemeDark.xaml`) referenced through
   `DynamicResource`; switching swaps one merged dictionary and takes effect instantly.
-- Window: `WindowChrome` borderless + Windows 11 Mica + custom title bar. The light theme uses a uniform
-  opaque canvas with depth expressed by card shadows and hairline borders (a deliberate choice after
-  hitting a rendering pitfall — see the note in `dev/README.md`).
+- The borderless window uses `WindowChrome` and a custom title bar. WPF backgrounds, card shadows, and
+  thin borders provide depth in both themes.
 
 ## Project layout & build
 
