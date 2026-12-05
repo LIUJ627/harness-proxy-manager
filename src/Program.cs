@@ -125,9 +125,9 @@ namespace ChatGPTProxyManager
             try
             {
                 TargetProfile profile = TargetProfile.Load(target);
-                Uri proxy = ProxyEndpoint.Parse(profile.ProxyAddress);
+                Uri proxy = target.UsesSystemRouting ? null : ProxyEndpoint.Parse(profile.ProxyAddress);
                 int pid = profile.Start(proxy);
-                LogBus.Write(target.Name + " 已启动 · PID " + pid + " · " + proxy.Authority, LogKind.Success);
+                LogBus.Write(target.Name + " " + target.LaunchSummary(pid, proxy), LogKind.Success);
                 return 0;
             }
             catch (Exception ex)

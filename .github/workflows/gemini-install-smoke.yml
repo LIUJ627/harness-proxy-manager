@@ -16,14 +16,14 @@ jobs:
       - name: Check out the released Gemini launcher source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 9af89b2e67740ebbb4bfff7d3f4fe409cfe52bb4
+          ref: 9739aa44894af7400f392e21a2e82689483b9f2c
           persist-credentials: false
 
       - name: Build the Windows manager
         shell: powershell
         run: .\build\build.ps1
 
-      - name: Compare the signed Gemini application entry points
+      - name: Verify the signed Gemini app follows Windows networking
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -117,63 +117,14 @@ jobs:
               server.serve_forever()
           '@ | Set-Content -LiteralPath $proxyScript -Encoding ascii
           $proxy = Start-Process -FilePath (Get-Command python.exe).Source -ArgumentList ('-u "' + $proxyScript + '"') -RedirectStandardOutput $proxyLog -PassThru
-          function Stop-InstalledGemini {
-              Get-Process -Name Gemini, GeminiAppLauncher, GeminiCrashpadHandler -ErrorAction SilentlyContinue | ForEach-Object {
-                  if ($_.Path -and $_.Path.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) {
-                      Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-                  }
-              }
+          $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Internet Settings', $true)
+          $saved = @{}
+          foreach ($name in @('ProxyEnable', 'ProxyServer', 'ProxyOverride')) {
+              if ($key.GetValueNames() -contains $name) { $saved[$name] = @($key.GetValue($name), $key.GetValueKind($name)) }
           }
-          function Read-GeminiLogs([datetime]$since) {
-              $dirs = @((Join-Path $env:APPDATA 'Gemini'), (Join-Path $env:APPDATA 'Google\Gemini'),
-                  (Join-Path $env:LOCALAPPDATA 'Gemini'), (Join-Path $env:LOCALAPPDATA 'Google\Gemini\logs'), (Join-Path $root 'logs'))
-              foreach ($path in $dirs) {
-                  if (!(Test-Path -LiteralPath $path)) { continue }
-                  Get-ChildItem -LiteralPath $path -Recurse -File -Filter '*.log' -ErrorAction SilentlyContinue |
-                      Where-Object LastWriteTime -ge $since | Sort-Object LastWriteTime -Descending | Select-Object -First 2 | ForEach-Object {
-                          Write-Host "App log $($_.FullName)"
-                          Get-Content -LiteralPath $_.FullName -Encoding utf8 -Tail 35 |
-                              Where-Object { $_ -match 'launch|error|fatal|proxy|argv|switch|initialize|crash' } | Select-Object -Last 16
-                      }
-              }
-          }
-          function Inspect-Launch([string]$case, [string]$file, [string]$arguments, [string]$workDirectory, [int]$port) {
-              Stop-InstalledGemini
-              Start-Sleep -Milliseconds 500
-              $started = Get-Date
-              $lineCount = @(Get-Content -LiteralPath $proxyLog).Count
-              $start = [Diagnostics.ProcessStartInfo]::new($file, $arguments)
-              $start.UseShellExecute = $false
-              $start.WorkingDirectory = $workDirectory
-              $start.RedirectStandardError = $true
-              $start.RedirectStandardOutput = $true
-              $start.EnvironmentVariables['ELECTRON_ENABLE_LOGGING'] = '1'
-              $start.EnvironmentVariables['ELECTRON_LOG_FILE'] = Join-Path $env:RUNNER_TEMP "$case-electron.log"
-              foreach ($name in @('HTTP_PROXY','HTTPS_PROXY','ALL_PROXY')) { $start.EnvironmentVariables[$name] = "http://127.0.0.1:$port" }
-              $start.EnvironmentVariables['NO_PROXY'] = 'localhost,127.0.0.1,::1'
-              $process = [Diagnostics.Process]::Start($start)
-              $out = $process.StandardOutput.ReadToEndAsync()
-              $err = $process.StandardError.ReadToEndAsync()
-              Start-Sleep -Seconds 5
-              Write-Host "=== Launch case $case ==="
-              if ($process.HasExited) { Write-Host "Started PID $($process.Id) exited $($process.ExitCode)" }
-              else { Write-Host "Started PID $($process.Id) still alive" }
-              Get-CimInstance Win32_Process -Filter "Name = 'Gemini.exe' OR Name = 'GeminiAppLauncher.exe'" | ForEach-Object {
-                  if ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) {
-                      Write-Host "Live process $($_.ProcessId) parent=$($_.ParentProcessId) command=$($_.CommandLine)"
-                  }
-              }
-              Get-Process -Name Gemini -ErrorAction SilentlyContinue | ForEach-Object {
-                  if ($_.MainWindowHandle -ne [IntPtr]::Zero) { Write-Host "Visible window $($_.Id) $($_.MainWindowTitle)" }
-              }
-              Get-Content -LiteralPath $proxyLog | Select-Object -Skip $lineCount -First 12
-              Stop-InstalledGemini
-              if ($out.Wait(1500) -and $out.Result) { Write-Host ('Child stdout: ' + $out.Result) }
-              if ($err.Wait(1500) -and $err.Result) { Write-Host ('Child stderr: ' + $err.Result) }
-              $electronLog = $start.EnvironmentVariables['ELECTRON_LOG_FILE']
-              if (Test-Path -LiteralPath $electronLog) { Get-Content -LiteralPath $electronLog -Tail 12 }
-              Read-GeminiLogs $started
-          }
+          $exe = (Resolve-Path .\dist\ChatGPTProxyManager.exe).Path
+          $assembly = [Reflection.Assembly]::LoadFrom($exe)
+          $systemProxy = $assembly.GetType('ChatGPTProxyManager.SystemProxyHelper', $true)
           try {
               $port = ''
               for ($attempt = 0; $attempt -lt 25 -and !$port; $attempt++) {
@@ -181,14 +132,54 @@ jobs:
                   if (!$port) { Start-Sleep -Milliseconds 200 }
               }
               if ($port -notmatch '^\d+$') { throw 'Proxy did not start' }
-              $shim = Join-Path $root 'Gemini.exe'
-              $app = Join-Path $root 'app-1.21.1\Gemini.exe'
-              $appLauncher = Join-Path $root 'GeminiAppLauncher.exe'
-              Inspect-Launch 'original-entry' $shim '' $root $port
-              Inspect-Launch 'desktop-without-flags' $app '' (Split-Path $app) $port
-              Inspect-Launch 'desktop-with-proxy' $app "--proxy-server=http://127.0.0.1:$port" (Split-Path $app) $port
-              Inspect-Launch 'launcher-entry' $appLauncher '' $root $port
+              $expected = Join-Path $root 'app-1.21.1\Gemini.exe'
+              $detector = $assembly.GetType('ChatGPTProxyManager.GeminiInstallation', $true)
+              $installed = $detector.GetMethod('FindExecutable').Invoke($null, $null)
+              $shortcut = $detector.GetMethod('FindShortcutExecutable', [Reflection.BindingFlags]'Static, NonPublic').Invoke($null, $null)
+              if ($installed -ne $expected -or $shortcut -ne $expected) {
+                  throw "Install detection returned registry=$installed shortcut=$shortcut"
+              }
+              Write-Host 'PASS registered custom install and actual Start menu shortcut resolve the versioned executable'
+
+              # Set the system route in this disposable runner before starting the manager.
+              [void]$systemProxy.GetMethod('Enable').Invoke($null, [object[]]@('127.0.0.1', [int]$port))
+              if ($key.GetValue('ProxyEnable') -ne 1 -or $key.GetValue('ProxyServer') -ne "127.0.0.1:$port") {
+                  throw 'Could not set the runner test proxy'
+              }
+              $managerData = Join-Path $env:LOCALAPPDATA 'ChatGPTProxyManager'
+              New-Item -Path $managerData -ItemType Directory -Force | Out-Null
+              @('exePath=', 'proxyAddress=invalid diagnostic setting') | Set-Content -LiteralPath (Join-Path $managerData 'gemini.ini') -Encoding utf8
+              $manager = Start-Process -FilePath $exe -ArgumentList '--launch-gemini' -PassThru
+              if (!$manager.WaitForExit(18000)) { $manager.Kill(); throw 'Manager launch did not complete' }
+              Get-Content -LiteralPath (Join-Path $managerData 'manager.log') -Encoding utf8 -Tail 8
+              if ($manager.ExitCode -ne 0) { throw "Native Gemini launch failed, manager code $($manager.ExitCode)" }
+
+              $visible = @()
+              $proxied = $false
+              for ($attempt = 0; $attempt -lt 25 -and ($visible.Count -eq 0 -or !$proxied); $attempt++) {
+                  $running = @(Get-CimInstance Win32_Process -Filter "Name = 'Gemini.exe'" | Where-Object {
+                      $_.ExecutablePath -eq $expected -and $_.CommandLine -notmatch '\s--type='
+                  })
+                  if ($running | Where-Object { $_.CommandLine -match '\s--proxy' }) { throw 'The signed app received a blocked proxy flag' }
+                  $visible = @($running | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue } |
+                      Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero })
+                  $proxied = Select-String -LiteralPath $proxyLog -Pattern '^CONNECT (gemini\.google\.com|accounts\.google\.com) 443$' -Quiet
+                  if ($visible.Count -eq 0 -or !$proxied) { Start-Sleep -Milliseconds 500 }
+              }
+              Get-Content -LiteralPath $proxyLog -Tail 25
+              if ($visible.Count -eq 0) { throw 'Gemini started without an observable window' }
+              Write-Host "PASS signed Gemini window opened with PID $($visible[0].Id)"
+              if (!$proxied) { throw 'Gemini hostname did not reach the configured system proxy' }
+              if ($key.GetValue('ProxyEnable') -ne 1 -or $key.GetValue('ProxyServer') -ne "127.0.0.1:$port") {
+                  throw 'The launcher modified the already configured Windows proxy'
+              }
+              Write-Host 'PASS Gemini HTTPS reached the Windows system proxy'
           } finally {
-              Stop-InstalledGemini
+              foreach ($name in @('ProxyEnable', 'ProxyServer', 'ProxyOverride')) {
+                  if ($saved.ContainsKey($name)) { $key.SetValue($name, $saved[$name][0], $saved[$name][1]) }
+                  else { $key.DeleteValue($name, $false) }
+              }
+              $key.Dispose()
+              [void]$systemProxy.GetMethod('RefreshOnly').Invoke($null, $null)
               if (!$proxy.HasExited) { $proxy.Kill() }
           }

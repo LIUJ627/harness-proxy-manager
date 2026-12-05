@@ -114,13 +114,13 @@ The status bar shows the selected proxy endpoint, whether the external proxy por
 | --- | --- | --- |
 | ChatGPT | MSIX or EXE launch and desktop shortcuts, default `127.0.0.1:7897` | HTTP CONNECT to `chatgpt.com:443` |
 | Antigravity | Auto-detect or select `Antigravity.exe`, default `127.0.0.1:7890` | Proxied HTTPS to `https://generativelanguage.googleapis.com/` |
-| Gemini | Auto-detect the Gemini Windows app or select `Gemini.exe`, default `127.0.0.1:7890` | Proxied HTTPS to `https://gemini.google.com/` |
+| Gemini | Auto-detect the Gemini Windows app or select `Gemini.exe`. Launch uses the current system network. | HTTPS to `https://gemini.google.com/` through the test proxy, default `127.0.0.1:7890` |
 
-Leave the Gemini path blank to locate the app through Windows app registrations, installation records, Start menu shortcuts, and common install locations. For a versioned installation, the manager locates the app's `Gemini.exe` inside the version folder and passes it `--proxy-server` and per-process proxy environment variables. If Gemini is already running, quit it from its notification-area menu before starting it through the manager to apply the proxy. Existing Edge or Chrome paths reset to automatic detection, and the saved proxy address carries over.
+Leave the Gemini path blank to locate the app through Windows app registrations, installation records, Start menu shortcuts, and common install locations. For a versioned installation, the manager locates the app's `Gemini.exe` inside the version folder. Gemini for Windows rejects `--proxy-server`, so the manager uses the normal desktop launch. Gemini follows the current Windows network route and any configured system proxy. The Gemini card's proxy address controls its HTTPS test. Existing Edge or Chrome paths reset to automatic detection.
 
 The HTTPS probe measures the tunnel, TLS handshake, and the time to receive the site's response and displays the HTTP status.
 
-Click **×** to hide the manager. The notification-area menu shows each app's status and provides a proxied launch action for each. Double-click the icon to reopen the window.
+Click **×** to hide the manager. The notification-area menu shows each app's status and provides a launch action. Double-click the icon to reopen the window.
 
 ### Requirements
 
@@ -180,7 +180,7 @@ ChatGPTProxyManager.exe --enable     # one-click enable
 ChatGPTProxyManager.exe --restore    # one-click restore
 ChatGPTProxyManager.exe --launch     # silently start ChatGPT proxied (used by shortcuts)
 ChatGPTProxyManager.exe --launch-antigravity # launch Antigravity with its saved profile
-ChatGPTProxyManager.exe --launch-gemini      # start the Gemini Windows app with the saved proxy
+ChatGPTProxyManager.exe --launch-gemini      # start the Gemini Windows app on the current system network
 ```
 
 ## How it works

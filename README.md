@@ -112,13 +112,13 @@ ChatGPT 桌面版是 MSIX 打包应用（包名 `OpenAI.Codex`），内部同时
 | --- | --- | --- |
 | ChatGPT | 保留 MSIX / EXE 启动与一键快捷方式功能，默认 `127.0.0.1:7897` | HTTP CONNECT 到 `chatgpt.com:443` |
 | Antigravity | 自动找程序或手动选择 `Antigravity.exe`，默认 `127.0.0.1:7890` | 通过代理访问 `https://generativelanguage.googleapis.com/` |
-| Gemini | 自动查找 Gemini Windows 版，也可手动选择 `Gemini.exe`。默认代理为 `127.0.0.1:7890` | 通过代理访问 `https://gemini.google.com/` |
+| Gemini | 自动查找 Gemini Windows 版，也可手动选择 `Gemini.exe`。启动沿用当前系统网络 | 通过配置的 HTTP 代理访问 `https://gemini.google.com/`，默认探测地址为 `127.0.0.1:7890` |
 
-Gemini 路径留空时，管理器会通过 Windows 应用注册、安装记录、开始菜单快捷方式和常见安装位置查找程序。对于带版本子目录的安装，管理器会找到其中实际运行的 `Gemini.exe`，并为它传入 `--proxy-server` 和进程级代理环境变量。若 Gemini 已在运行，请从 Gemini 的托盘菜单退出，再用管理器启动以应用代理。旧版本保存的 Edge 或 Chrome 路径会恢复到自动检测，代理地址继续沿用。
+Gemini 路径留空时，管理器会通过 Windows 应用注册、安装记录、开始菜单快捷方式和常见安装位置查找程序。对于带版本子目录的安装，管理器会找到其中实际运行的 `Gemini.exe`。Gemini Windows 版拒绝 `--proxy-server` 参数，因此直接使用正常的启动方式。联网沿用 Windows 已配置的系统代理或当前网络路由，卡片上的代理地址用于 HTTPS 测试。旧版本保存的 Edge 或 Chrome 路径会恢复到自动检测。
 
 HTTPS 延迟包含隧道、TLS 和目标站点返回响应的时间，HTTP 状态码会同时显示。
 
-右上角 **×** 将管理器隐藏到托盘。右键托盘可以分别通过代理启动三个应用并查看运行状态。双击恢复主窗口。
+右上角 **×** 将管理器隐藏到托盘。右键托盘可以启动三个应用并查看运行状态。双击恢复主窗口。
 
 ### 系统要求
 
@@ -217,7 +217,7 @@ ChatGPTProxyManager.exe --enable     # 一键开启
 ChatGPTProxyManager.exe --restore    # 一键还原
 ChatGPTProxyManager.exe --launch     # 静默带代理启动 ChatGPT（快捷方式使用）
 ChatGPTProxyManager.exe --launch-antigravity # 按保存的配置启动 Antigravity
-ChatGPTProxyManager.exe --launch-gemini      # 按保存的代理配置启动 Gemini Windows 版
+ChatGPTProxyManager.exe --launch-gemini      # 启动 Gemini Windows 版，沿用当前系统网络
 ```
 
 ## 工作原理（给好奇的人）
@@ -291,9 +291,9 @@ cd macos && scripts/build-app.sh    # 输出 macos/build/ChatGPT 代理助手.ap
 
 **[完整英文说明 → README.en.md](README.en.md)**
 
-Harness Proxy Manager launches **ChatGPT, Antigravity, and Gemini** through a local proxy on Windows.
+Harness Proxy Manager provides a Windows dashboard for **ChatGPT, Antigravity, and Gemini**.
 ChatGPT supports MSIX activation and shortcut integration. Antigravity gets proxy settings in its own
-process, and the Gemini Windows executable gets its proxy settings at launch. The dashboard
+process, and the Gemini Windows executable launches with the current system network settings. The dashboard
 offers individual proxy settings, connectivity checks, and launch shortcuts in the system tray.
 
 **A native macOS version (SwiftUI, zero dependencies) is also included** in [`macos/`](macos/README.md):
