@@ -56,7 +56,7 @@ namespace ChatGPTProxyManager
             PathLabel = "Gemini.exe 路径（留空自动查找）",
             Icon = "M9,1 C9,5 12,9 17,9 C12,9 9,13 9,17 C9,13 5,9 1,9 C5,9 9,5 9,1 Z",
             ProbeUrl = new Uri("https://gemini.google.com/"),
-            FindExecutable = GeminiLauncher.FindExecutable, Launch = GeminiLauncher.Launch,
+            FindExecutable = GeminiInstallation.FindExecutable, Launch = GeminiLauncher.Launch,
             MigrateSavedExecutablePath = GeminiLauncher.MigrateSavedExecutablePath,
             IsRunning = GeminiLauncher.IsRunning
         };

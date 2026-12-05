@@ -116,7 +116,7 @@ The status bar shows the selected proxy endpoint, whether the external proxy por
 | Antigravity | Auto-detect or select `Antigravity.exe`, default `127.0.0.1:7890` | Proxied HTTPS to `https://generativelanguage.googleapis.com/` |
 | Gemini | Auto-detect the Gemini Windows app or select `Gemini.exe`, default `127.0.0.1:7890` | Proxied HTTPS to `https://gemini.google.com/` |
 
-The default Gemini path is `%LOCALAPPDATA%\Google\Gemini\Gemini.exe`. The manager passes `--proxy-server` and proxy environment variables to the Gemini process. If Gemini is already running, quit it from its notification-area menu before starting it through the manager to apply the proxy. Existing Edge or Chrome paths reset to automatic detection, and the saved proxy address carries over.
+Leave the Gemini path blank to locate the app through Windows app registrations, installation records, Start menu shortcuts, and common install locations. For a versioned installation, the manager locates the app's `Gemini.exe` inside the version folder and passes it `--proxy-server` and per-process proxy environment variables. If Gemini is already running, quit it from its notification-area menu before starting it through the manager to apply the proxy. Existing Edge or Chrome paths reset to automatic detection, and the saved proxy address carries over.
 
 The HTTPS probe measures the tunnel, TLS handshake, and the time to receive the site's response and displays the HTTP status.
 
@@ -211,7 +211,7 @@ src/
   Core.cs            detection, env vars, shortcuts, COM activation, proxy test, enable/restore, themes
   MainWindow.cs      UI controller (events, state refresh, theme switching, animations)
   MainWindow.xaml    layout & styles (loaded at runtime)
-  TargetApps.cs      GeminiLauncher.cs      AppDashboard.cs
+  TargetApps.cs      GeminiInstallation.cs  GeminiLauncher.cs  AppDashboard.cs
   ThemeLight.xaml    light palette        ThemeDark.xaml   dark palette
   Program.cs         entry point and CLI switches
   app.manifest       per-monitor DPI awareness, Windows 10/11 compatibility

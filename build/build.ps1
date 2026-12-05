@@ -8,7 +8,7 @@ if (-not (Test-Path $distDir)) { New-Item -ItemType Directory -Path $distDir | O
 
 # 1) 源码统一写为 UTF-8 BOM，避免 csc 按本地代码页解析中文
 foreach ($name in @('Core.cs', 'MainWindow.cs', 'Program.cs', 'MainWindow.xaml', 'ThemeLight.xaml', 'ThemeDark.xaml',
-    'AntigravityLauncher.cs', 'GeminiLauncher.cs', 'TargetApps.cs', 'AppDashboard.cs')) {
+    'AntigravityLauncher.cs', 'GeminiInstallation.cs', 'GeminiLauncher.cs', 'TargetApps.cs', 'AppDashboard.cs')) {
     $path = Join-Path $srcDir $name
     $text = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
     [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($true)))
@@ -55,6 +55,7 @@ $arguments = @(
     ('/reference:' + ($refs -join ';')),
     (Join-Path $srcDir 'Core.cs'),
     (Join-Path $srcDir 'AntigravityLauncher.cs'),
+    (Join-Path $srcDir 'GeminiInstallation.cs'),
     (Join-Path $srcDir 'GeminiLauncher.cs'),
     (Join-Path $srcDir 'TargetApps.cs'),
     (Join-Path $srcDir 'AppDashboard.cs'),
