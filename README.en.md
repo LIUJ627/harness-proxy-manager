@@ -40,19 +40,9 @@ And MSIX packaged-app shortcuts **cannot carry launch arguments**. That is the r
 
 ## The approach
 
-1. **Launch the packaged app with arguments.** Bypass the shortcut limitation by calling the COM activation
-   interface `IApplicationActivationManager::ActivateApplication` and hand
-   `--proxy-server=http://127.0.0.1:7897` to Chromium. Package identity is preserved, so sign-in,
-   notifications and auto-update keep working.
-2. **Cover the other half with environment variables.** Write user-level `HTTP_PROXY` / `HTTPS_PROXY` /
-   `ALL_PROXY` / `NO_PROXY` for the bundled Rust / Node components.
-3. **Turn the launcher into the shortcut.** All ChatGPT shortcuts point at this program, which performs the
-   steps above silently when started with `--launch` — so "double-click ChatGPT" *is* "start ChatGPT proxied".
-4. **Sign-in redirect fallback.** Newer builds open the login page in the default browser, which only reads
-   the system proxy. The tool temporarily enables it during the 20-second launch window (with an
-   out-of-process timer that guarantees reversion).
-4. **Wrap it in a reversible GUI.** Environment detection, one-click enable, one-click restore, an editable
-   proxy address and a real connectivity test — with a revert path for every change.
+1. **Pass a proxy argument to the desktop UI.** The packaged app receives `--proxy-server` through `IApplicationActivationManager::ActivateApplication`. The standalone executable receives the same address as a process argument.
+2. **Sync native Codex before launch.** The manager writes the selected address into a managed block in `%USERPROFILE%\.codex\.env`. It uses the `.env` in `CODEX_HOME` when that directory is configured. Codex loads the settings at startup.
+3. **Reuse the configuration from shortcuts.** One-click enable can create or take over Windows shortcuts. The window, notification area, and `--launch` use the same launch path.
 
 ### How it compares
 
@@ -61,18 +51,17 @@ And MSIX packaged-app shortcuts **cannot carry launch arguments**. That is the r
 | System proxy | **Global** (all apps) | No | No | Toggle by hand every time |
 | TUN mode | **Global** (network layer) | Yes | Yes (virtual adapter) | Toggle by hand; often conflicts with VPNs/VMs |
 | Proxifier-style per-process proxy | Selected processes | Yes | Yes (network filter driver) | Rule maintenance |
-| **This tool** | **ChatGPT only** | No | No | Configure once, then use the shortcut normally |
+| **This tool** | **Selected apps** | No | No | Configure once, then use the shortcut normally |
 
 ## Features
 
 | Feature | Details |
 | --- | --- |
-| 🚀 **One-click enable** | Writes the env vars, creates a "ChatGPT (Local Proxy)" shortcut, takes over the desktop shortcut (original backed up) and optionally launches ChatGPT — configuration takes under a second, ~2–3 s including app startup |
-| ♻️ **One-click restore** | Removes the env vars, deletes the shortcuts it created and restores the original ChatGPT shortcut — back to the pre-install state |
-| 🔍 **Environment detection** | Seven live checks: ChatGPT version & install type, which process owns the proxy port, system proxy, TUN, env vars, shortcuts, app running state |
+| 🚀 **One-click enable** | Creates a "ChatGPT (Local Proxy)" shortcut and can take over the desktop shortcut and launch ChatGPT |
+| ♻️ **One-click restore** | Removes the managed Codex proxy block and restores the original shortcuts |
+| 🔍 **Environment detection** | Seven live checks: ChatGPT version & install type, which process owns the proxy port, system proxy, TUN, Codex `.env`, shortcuts, app running state |
 | 🌐 **Editable proxy + real test** | Host/port are editable and remembered; "Test connectivity" performs an HTTP `CONNECT` to `chatgpt.com:443` instead of merely probing the port |
 | 🎨 **Three themes** | Light (default) / dark / follow system; the choice is remembered and live-follows Windows theme changes |
-| 🔑 **Sign-in redirect fallback** | Newer builds open the sign-in page in the default browser, and Edge/Chrome only honour the system proxy. On launch the tool briefly enables the system proxy (a **20-second window** restored by a separate helper process) so the browser redirect isn't blocked — everything reverts automatically, invisible to other apps |
 | 🖥️ **App dashboard** | Cards for ChatGPT, Antigravity, and Gemini with individual settings and launch buttons. Supports light, dark, and system themes. |
 | 📜 **Run log** | Every action is logged, one-click copy, history kept in `manager.log` — no guessing when diagnosing |
 | ⌨️ **CLI switches** | `--launch` / `--enable` / `--restore` / `--test` / `--detect` for scripting or integration |
@@ -112,9 +101,13 @@ The status bar shows the selected proxy endpoint, whether the external proxy por
 
 | App | Proxy and launch | Connectivity check |
 | --- | --- | --- |
-| ChatGPT | MSIX or EXE launch and desktop shortcuts, default `127.0.0.1:7897` | HTTP CONNECT to `chatgpt.com:443` |
-| Antigravity | Auto-detect or select `Antigravity.exe`, default `127.0.0.1:7890` | Proxied HTTPS to `https://generativelanguage.googleapis.com/` |
+| ChatGPT | MSIX or EXE launch with native Codex `.env` sync, default `127.0.0.1:7897` | HTTP CONNECT to `chatgpt.com:443` |
+| Antigravity | Auto-detect or select `Antigravity.exe`. Passes proxy arguments and child-process environment variables, default `127.0.0.1:7890` | Proxied HTTPS to `https://generativelanguage.googleapis.com/` |
 | Gemini | Auto-detect the Gemini Windows app or select `Gemini.exe`. Launch uses the current system network. | HTTPS to `https://gemini.google.com/` through the test proxy, default `127.0.0.1:7890` |
+
+The ChatGPT proxy block preserves the existing `.env` content and adds loopback proxy exceptions. **One-click restore** removes the managed block. A running ChatGPT session uses the configuration it read at startup. After changing ports, quit the app when the session is idle and launch it again to apply the selected port.
+
+The Windows manager preserves existing system proxy settings and user-level environment variables, including values configured by earlier versions. An external sign-in browser uses its own network settings.
 
 Leave the Gemini path blank to locate the app through Windows app registrations, installation records, Start menu shortcuts, and common install locations. For a versioned installation, the manager locates the app's `Gemini.exe` inside the version folder. Gemini for Windows rejects `--proxy-server`, so the manager uses the normal desktop launch. Gemini follows the current Windows network route and any configured system proxy. The Gemini card's proxy address controls its HTTPS test. Existing Edge or Chrome paths reset to automatic detection.
 
@@ -132,7 +125,7 @@ Click **×** to hide the manager. The notification-area menu shows each app's st
 
 ### Uninstall / revert
 
-Press **One-click restore** inside the app first (removes env vars, deletes the created shortcuts, restores
+Press **One-click restore** inside the app first (removes the managed Codex proxy block, deletes the created shortcuts, and restores
 the original shortcut), then delete `%LOCALAPPDATA%\ChatGPTProxyManager`. The tool installs no service,
 no driver, and never touches your proxy client's configuration.
 
@@ -142,36 +135,19 @@ no driver, and never touches your proxy client's configuration.
 No. Any client listening on a local HTTP/mixed port works — just edit the proxy address in the UI
 (e.g. `127.0.0.1:7890`).
 
-**After enabling, git / npm also go through the proxy. Is that intended?**
-Yes, deliberately: those env vars are meant for CLI tools. If you don't want that, untick
-"Set command-line environment variables HTTP(S)_PROXY" in the options and enable again — ChatGPT itself
-still uses the proxy via the launch argument.
-
 **My pinned taskbar icon still opens the un-proxied app.**
 Taskbar pins point at the original application and cannot be rewritten by third-party programs.
 Unpin it and pin the "ChatGPT (Local Proxy)" shortcut instead.
-
-**Why does the tool briefly enable the system proxy when launching?**
-Newer ChatGPT builds open the sign-in page in the default browser, and browsers only read the system proxy
-(not environment variables), which stays disabled. During the 20-second launch window the tool enables the
-system proxy (same local port); a separate helper process reverts it automatically, so other software is
-unaffected and the system proxy is off again afterwards.
-
-**Does it modify my proxy client?**
-No. It only writes user-level environment variables and creates shortcuts. System proxy and TUN stay
-disabled — you can see their state in the detection panel.
 
 **Do I need to reconfigure after ChatGPT updates from the Store?**
 No. The package identity and install path are resolved dynamically on every start.
 
 **Is this some kind of hack? Is it safe?**
-All of the logic lives in this repository: a single executable with no driver and no service. It writes
-user-level environment variables, creates/restores shortcuts and starts the app through a documented
-Windows COM interface. Every action it takes is visible in the run log.
+All of the logic lives in this repository. The Windows manager syncs Codex’s `.env`, manages shortcuts, and starts the packaged app through the Windows COM activation interface. Every action it takes is visible in the run log.
 
 ## Command line
 
-All switches run headless and log to `%LOCALAPPDATA%\ChatGPTProxyManager\manager.log`:
+Command results are logged to `%LOCALAPPDATA%\ChatGPTProxyManager\manager.log`:
 
 ```powershell
 ChatGPTProxyManager.exe --detect     # print environment detection results
@@ -190,12 +166,10 @@ ChatGPTProxyManager.exe
 ├── detect   read the MSIX package repository in the registry → identity / version / install path
 │            (no PowerShell, no admin); read netstat for the port owner, the registry for the system
 │            proxy, and enumerate adapters to spot TUN
-├── enable   write HKCU\Environment env vars + broadcast WM_SETTINGCHANGE
-│            create/take over shortcuts via WScript.Shell, pointing at this exe with --launch
-│            start the packaged app with --proxy-server via IApplicationActivationManager
-├── attach   restore and foreground the app window (handles minimized/tray states)
-└── restore  undo step by step; env vars are only removed when their value equals what this tool set,
-             so your own settings are never overwritten
+├── enable   create or take over shortcuts via WScript.Shell
+├── launch   sync native Codex .env and start ChatGPT with --proxy-server,
+│            or foreground the running app
+└── restore  remove the managed proxy block and restore the shortcuts
 ```
 
 - Stack: C# 5 + WPF (XAML loaded at runtime via `XamlReader`) + the in-box `csc.exe`. **No third-party dependencies.**
@@ -208,9 +182,10 @@ ChatGPTProxyManager.exe
 
 ```
 src/
-  Core.cs            detection, env vars, shortcuts, COM activation, proxy test, enable/restore, themes
+  Core.cs            detection, shortcuts, COM activation, proxy test, enable/restore, themes
   MainWindow.cs      UI controller (events, state refresh, theme switching, animations)
   MainWindow.xaml    layout & styles (loaded at runtime)
+  CodexProxyConfig.cs  native Codex .env synchronization
   TargetApps.cs      GeminiInstallation.cs  GeminiLauncher.cs  AppDashboard.cs
   ThemeLight.xaml    light palette        ThemeDark.xaml   dark palette
   Program.cs         entry point and CLI switches

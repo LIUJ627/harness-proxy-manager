@@ -1,8 +1,6 @@
 ﻿// ChatGPT 代理助手 - 入口（普通模式打开界面；--launch 模式静默带代理启动 ChatGPT）
 using System;
-using System.Diagnostics;
 using System.Windows;
-using System.Threading;
 
 [assembly: System.Reflection.AssemblyTitle(ChatGPTProxyManager.AppConstants.ProductName)]
 [assembly: System.Reflection.AssemblyProduct(ChatGPTProxyManager.AppConstants.ProductName)]
@@ -56,20 +54,6 @@ namespace ChatGPTProxyManager
 
             Settings settings = Settings.Load();
 
-            // 内部开关：临时系统代理窗口的独立收尾进程（由 OpenWithAutoClose 拉起）
-            if (args.Length >= 3 && string.Equals(args[0], "--sysproxy-timeout", StringComparison.OrdinalIgnoreCase))
-            {
-                string host = args[1];
-                int port, secs;
-                int.TryParse(args[2], out port);
-                if (!int.TryParse(args[3], out secs)) secs = 20;
-                if (secs < 3) secs = 3;
-                if (secs > 180) secs = 180;
-                Thread.Sleep(TimeSpan.FromSeconds(secs));
-                SystemProxyHelper.Disable();
-                return 0;
-            }
-
             foreach (TargetDefinition target in TargetApps.All)
             {
                 if (target.LaunchArgument != null &&
@@ -87,7 +71,7 @@ namespace ChatGPTProxyManager
             if (restoreMode)
             {
                 LogBus.Write("=== 命令行一键还原 ===", LogKind.Info);
-                Operations.Restore(settings, false);
+                Operations.Restore(false);
                 return 0;
             }
             if (testMode)
@@ -104,9 +88,9 @@ namespace ChatGPTProxyManager
                 LogBus.Write("ChatGPT: " + (detect.App == null ? "未找到" : detect.App.VersionText + " (" + detect.App.InstallPath + ")"), LogKind.Info);
                 LogBus.Write("代理端口 " + settings.Endpoint + ": " + (detect.PortListening ? "监听中 (" + detect.PortOwnerName + ")" : "未监听"), LogKind.Info);
                 LogBus.Write("系统代理: " + (detect.SystemProxyEnabled ? "已开启" : "已关闭") + "，TUN: " + (detect.TunAdapters.Count > 0 ? string.Join("、", detect.TunAdapters.ToArray()) : "未启用"), LogKind.Info);
-                LogBus.Write("环境变量: " + (detect.EnvProxyUrl == null ? "未设置" : detect.EnvProxyUrl), LogKind.Info);
+                LogBus.Write("Codex .env: " + (detect.CodexProxyUrl ?? "待同步"), LogKind.Info);
                 LogBus.Write("快捷方式: 管理快捷方式=" + ((detect.ManagedDesktopLnk ? 1 : 0) + (detect.ManagedStartMenuLnk ? 1 : 0)) + "/2，桌面接管=" + detect.DesktopTakenOver, LogKind.Info);
-                LogBus.Write("运行状态: " + (detect.AppRunning ? (detect.AppRunningWithProxy ? "运行中（已走代理）" : "运行中（未走代理）") : "未运行"), LogKind.Info);
+                LogBus.Write("运行状态: " + (detect.AppRunning ? (detect.AppRunningWithProxy ? "运行中（带代理参数）" : "运行中（未检测到代理参数）") : "未运行"), LogKind.Info);
                 return 0;
             }
 
@@ -137,44 +121,13 @@ namespace ChatGPTProxyManager
             }
         }
 
-        /// <summary>返回 null 表示已成功启动（或已在运行并切到前台），否则返回错误说明</summary>
         private static string TryLaunch(Settings settings)
         {
             try
             {
-                if (!NetUtil.IsListening(settings.ProxyHost, settings.ProxyPort, 900))
-                    return "代理端口 " + settings.Endpoint + " 未监听，请先启动代理客户端（如 Clash Verge）。";
-
-                AppInfo app = AppFinder.Find();
-                if (app == null || string.IsNullOrEmpty(app.ExePath))
-                    return "未找到 ChatGPT 桌面版，请确认已安装。";
-
-                EnvUtil.ApplyProcessEnv(settings.ProxyUrl);
-
-                if (Process.GetProcessesByName("ChatGPT").Length > 0)
-                {
-                    if (!AppLauncher.AnyRunningWithProxy())
-                    {
-                        MessageBoxResult answer = MessageBox.Show(
-                            "ChatGPT 已经在运行，但它不是通过代理启动的，界面可能会一直停在启动画面。\n\n" +
-                            "要关闭它并以代理方式重新启动吗？",
-                            AppConstants.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Question);
-                        if (answer != MessageBoxResult.Yes)
-                        {
-                            AppLauncher.RestoreWindow(3);
-                            return null;
-                        }
-                        AppLauncher.CloseAll(6000);
-                    }
-                    else
-                    {
-                        AppLauncher.ActivateToFront(app, settings.ProxyUrl);
-                        return null;
-                    }
-                }
-
-                LogBus.Write("以代理 " + settings.Endpoint + " 启动 ChatGPT（快捷方式启动）", LogKind.Info);
-                AppLauncher.Launch(app, settings.ProxyUrl, settings);
+                if (Operations.LaunchNow(settings))
+                    MessageBox.Show(Operations.RestartToApply, AppConstants.ProductName,
+                        MessageBoxButton.OK, MessageBoxImage.Information);
                 return null;
             }
             catch (Exception ex)

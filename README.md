@@ -41,17 +41,9 @@ ChatGPT 桌面版是 MSIX 打包应用（包名 `OpenAI.Codex`），内部同时
 
 ## 解决思路
 
-1. **带参数启动打包应用**：绕过快捷方式的限制，直接调用 COM 激活接口
-   `IApplicationActivationManager::ActivateApplication`，把 `--proxy-server=http://127.0.0.1:7897`
-   交给 Chromium。这样保留了应用标识，登录、通知、自动更新都不受影响。
-2. **环境变量补齐另一半**：同时写入用户级 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY`，
-   覆盖内部的 Rust / Node 组件。
-3. **把启动器伪装成快捷方式**：所有「ChatGPT」快捷方式都指向本程序，程序带 `--launch` 参数静默完成
-   上面的启动动作 —— 于是"双击 ChatGPT"就等于"带代理启动 ChatGPT"。
-4. **登录跳转兜底**：新版把登录页放在默认浏览器里打开，而浏览器只认系统代理。工具在启动瞬间临时
-   打开系统代理（20 秒窗口、独立收尾进程保证还原），登录跳转不再被墙。
-4. **做成可逆的 GUI**：自动检测环境、一键开启、一键还原、代理地址可改、内置真实连通性测试，
-   所有改动都有还原路径。
+1. **给桌面界面传代理参数。** 打包版通过 `IApplicationActivationManager::ActivateApplication` 接收 `--proxy-server`，独立版通过进程启动参数接收同一地址。
+2. **启动前同步本机 Codex。** 管理器将选中的地址写入 `%USERPROFILE%\.codex\.env` 的专用区块。若设置了现有的 `CODEX_HOME`，则用该目录中的 `.env`。Codex 启动时读取自己的代理设置。
+3. **通过快捷方式重复使用配置。** 一键开启可以创建或接管 Windows 快捷方式。窗口、托盘和 `--launch` 都使用同一个启动流程。
 
 ### 与其它方案对比
 
@@ -60,18 +52,17 @@ ChatGPT 桌面版是 MSIX 打包应用（包名 `OpenAI.Codex`），内部同时
 | 系统代理 | **全局**（所有软件） | 否 | 否 | 每次手动开关 |
 | TUN 模式 | **全局**（网络层） | 是 | 是（虚拟网卡） | 每次手动开关，易与 VPN/虚拟机冲突 |
 | Proxifier 等进程代理 | 指定进程 | 是 | 是（网络过滤驱动） | 需维护规则 |
-| **本工具** | **只影响 ChatGPT** | 否 | 否 | 配置一次，之后正常双击快捷方式 |
+| **本工具** | **指定应用** | 否 | 否 | 配置一次，之后正常双击快捷方式 |
 
 ## 特性
 
 | 特性 | 说明 |
 | --- | --- |
-| 🚀 **一键开启** | 写入环境变量、创建「ChatGPT（本地代理）」快捷方式、接管桌面原快捷方式并（按需）立即启动 ChatGPT —— 配置动作 1 秒内完成，加上应用启动一般 2~3 秒 |
-| ♻️ **一键还原** | 移除环境变量、删除本程序创建的快捷方式、恢复原始「ChatGPT」快捷方式 —— 系统回到未安装本工具前的状态 |
-| 🔍 **环境检测** | 7 项实时探测：ChatGPT 版本与安装方式、代理端口被哪个进程监听、系统代理、TUN、环境变量、快捷方式、应用运行状态 |
+| 🚀 **一键开启** | 创建「ChatGPT（本地代理）」快捷方式，可选接管桌面原快捷方式并立即启动 ChatGPT |
+| ♻️ **一键还原** | 撤销管理器同步的 Codex 代理区块，删除管理器创建的快捷方式并恢复原始快捷方式 |
+| 🔍 **环境检测** | 7 项实时探测：ChatGPT 版本与安装方式、代理端口被哪个进程监听、系统代理、TUN、Codex `.env`、快捷方式、应用运行状态 |
 | 🌐 **代理地址可改 + 真实连通性测试** | 主机/端口可编辑并记忆；「测试连通性」不是简单探测端口，而是用 HTTP `CONNECT` 真实打通道 `chatgpt.com:443` |
 | 🎨 **三档主题** | 浅色（默认）/ 深色 / 跟随系统；选择会被记住，跟随系统时能在系统切换深浅色时即时跟随 |
-| 🔑 **登录跳转兜底** | 新版登录页由默认浏览器打开，而 Edge/Chrome 只认系统代理。启动 ChatGPT 时工具会临时打开系统代理（**20 秒窗口**，由独立进程保证到期还原），让登录跳转不被墙 —— 窗口一过立即恢复，其它软件无感知 |
 | 🖥️ **应用仪表板** | ChatGPT、Antigravity 和 Gemini 并列显示，可分别启动和配置。支持自绘标题栏、浅色、深色和跟随系统主题 |
 | 📜 **运行日志** | 每一步操作都有记录，可一键复制，保留历史（`manager.log`），排查问题不用猜 |
 | ⌨️ **命令行开关** | `--launch` / `--enable` / `--restore` / `--test` / `--detect`，方便脚本化或在其它工具里调用 |
@@ -110,9 +101,13 @@ ChatGPT 桌面版是 MSIX 打包应用（包名 `OpenAI.Codex`），内部同时
 
 | 应用 | 代理与启动 | 探活 |
 | --- | --- | --- |
-| ChatGPT | 保留 MSIX / EXE 启动与一键快捷方式功能，默认 `127.0.0.1:7897` | HTTP CONNECT 到 `chatgpt.com:443` |
-| Antigravity | 自动找程序或手动选择 `Antigravity.exe`，默认 `127.0.0.1:7890` | 通过代理访问 `https://generativelanguage.googleapis.com/` |
+| ChatGPT | 支持 MSIX / EXE 启动，启动时同步本机 Codex `.env`，默认 `127.0.0.1:7897` | HTTP CONNECT 到 `chatgpt.com:443` |
+| Antigravity | 自动找程序或手动选择 `Antigravity.exe`，通过启动参数与子进程环境传入代理，默认 `127.0.0.1:7890` | 通过代理访问 `https://generativelanguage.googleapis.com/` |
 | Gemini | 自动查找 Gemini Windows 版，也可手动选择 `Gemini.exe`。启动沿用当前系统网络 | 通过配置的 HTTP 代理访问 `https://gemini.google.com/`，默认探测地址为 `127.0.0.1:7890` |
+
+ChatGPT 的代理区块会保留 `.env` 原有内容，并为本机回环地址补充绕过项。「一键还原」移除管理器的区块。运行中的 ChatGPT 会话继续使用启动时读取的配置，换端口后在会话空闲时完全退出再启动即可应用。
+
+Windows 版保留系统代理和用户级环境变量的现有值。较早版本写入的值也由用户自行管理。ChatGPT 若打开外部浏览器登录，浏览器沿用自己的联网配置。
 
 Gemini 路径留空时，管理器会通过 Windows 应用注册、安装记录、开始菜单快捷方式和常见安装位置查找程序。对于带版本子目录的安装，管理器会找到其中实际运行的 `Gemini.exe`。Gemini Windows 版拒绝 `--proxy-server` 参数，因此直接使用正常的启动方式。联网沿用 Windows 已配置的系统代理或当前网络路由，卡片上的代理地址用于 HTTPS 测试。旧版本保存的 Edge 或 Chrome 路径会恢复到自动检测。
 
@@ -129,7 +124,7 @@ HTTPS 延迟包含隧道、TLS 和目标站点返回响应的时间，HTTP 状�
 
 ### 卸载 / 还原
 
-先在程序里点「**一键还原**」（移除环境变量、删掉创建的快捷方式、恢复原始快捷方式），
+先在程序里点「**一键还原**」（移除管理器同步的 Codex 代理区块、删掉创建的快捷方式、恢复原始快捷方式），
 然后删除 `%LOCALAPPDATA%\ChatGPTProxyManager` 目录即可。本程序不写注册表服务、不装驱动，也不改动你的代理客户端配置。
 
 ## macOS 版
@@ -183,32 +178,19 @@ open /Applications/ChatGPT.app --env HTTPS_PROXY=http://127.0.0.1:7897 --args --
 **Q：必须用 Clash Verge 吗？**
 不必须。任何在本机监听 HTTP 混合端口的代理都能用，在界面上改「代理地址」即可（例如 `127.0.0.1:7890`）。
 
-**Q：开启后 git / npm 之类也会走代理，正常吗？**
-这是刻意的：环境变量本来就是给命令行工具用的。不想要的话，在「开启选项」里取消勾选
-「设置命令行环境变量 HTTP(S)_PROXY」再点一键开启即可，ChatGPT 本身仍然走代理（靠启动参数）。
-
 **Q：任务栏上固定的 ChatGPT 图标还是打不开？**
 任务栏固定项指向的是原应用本身（Windows 不允许程序改写它），建议取消固定后，改为固定
 「ChatGPT（本地代理）」这个快捷方式。
-
-**Q：点登录后跳浏览器又卡住，你们的"20 秒临时系统代理"是什么？**
-新版 ChatGPT 把登录页放在默认浏览器里打开，而 Edge/Chrome 只认系统代理（不认环境变量）。所以在启动
-App 的 20 秒内，工具会临时打开系统代理（同一个本地端口），由一个独立的小进程到期自动还原 ——
-不影响你其它软件，系统代理最终仍是关闭状态。
-
-**Q：程序会碰我的代理客户端配置吗？**
-不会。它只写用户级环境变量和创建快捷方式；系统代理/TUN 始终是关闭状态（检测面板里能直接看到）。
 
 **Q：ChatGPT 从商店更新后要重新配置吗？**
 不需要。程序每次启动都会动态解析包标识与安装路径。
 
 **Q：这是什么黑科技吗？安全吗？**
-全部逻辑都在本仓库里，只有一个可执行文件、没有驱动、没有服务：写用户级环境变量、创建/恢复快捷方式、
-用系统 COM 接口启动应用。你可以在「运行日志」里看到它做的每一件事。
+全部逻辑都在本仓库里。Windows 版同步 Codex 的 `.env`、创建和恢复快捷方式，并用系统 COM 接口启动打包应用。你可以在「运行日志」里看到它做的每一件事。
 
 ## 命令行
 
-所有开关都是无界面执行，结果写入 `%LOCALAPPDATA%\ChatGPTProxyManager\manager.log`：
+命令执行结果写入 `%LOCALAPPDATA%\ChatGPTProxyManager\manager.log`：
 
 ```powershell
 ChatGPTProxyManager.exe --detect     # 输出环境检测结果
@@ -226,11 +208,10 @@ ChatGPTProxyManager.exe --launch-gemini      # 启动 Gemini Windows 版，沿�
 ChatGPTProxyManager.exe
 ├── 检测   读取 MSIX 包仓库注册表 → 包标识 / 版本 / 安装路径（无需 PowerShell、无需管理员）
 │          读 netstat 得到端口占用进程、读注册表得到系统代理、枚举网卡判断 TUN 状态
-├── 开启   写 HKCU\Environment 环境变量 + 广播 WM_SETTINGCHANGE
-│          用 WScript.Shell 创建/接管快捷方式，指向本程序 --launch
-│          用 IApplicationActivationManager 带 --proxy-server 启动打包应用
-├── 挂载   启动后把窗口还原并置前（处理应用最小化/托盘态）
-└── 还原   逐项撤销：仅移除"值等于本程序设置"的环境变量，避免覆盖用户自己的配置
+├── 开启   用 WScript.Shell 创建或接管快捷方式，指向本程序 --launch
+├── 启动   同步本机 Codex .env，带 --proxy-server 启动 ChatGPT
+│          运行中则显示现有窗口
+└── 还原   移除管理器同步的代理区块并恢复快捷方式
 ```
 
 - 技术栈：C# 5 + WPF（XAML 运行时由 `XamlReader` 载入）+ 系统自带 `csc.exe` 编译，**零第三方依赖**
@@ -242,7 +223,8 @@ ChatGPTProxyManager.exe
 
 ```
 src/
-  Core.cs            检测、环境变量、快捷方式、COM 激活、代理测试、开启/还原、主题管理
+  Core.cs            检测、快捷方式、COM 激活、代理测试、开启/还原、主题管理
+  CodexProxyConfig.cs  本机 Codex .env 同步
   MainWindow.cs      界面控制（事件绑定、状态刷新、主题切换、动画）
   MainWindow.xaml    界面样式与布局（运行时加载）
   TargetApps.cs      GeminiInstallation.cs  GeminiLauncher.cs  AppDashboard.cs

@@ -37,15 +37,15 @@ namespace ChatGPTProxyManager
         private TextBox _txtHost, _txtPort;
         private TextBlock _txtTestResult, _txtStatus;
         private Button _btnTest, _btnEnable, _btnLaunch, _btnRestore, _btnRefresh, _btnCopyLog, _btnClearLog, _btnMin, _btnClose;
-        private CheckBox _chkShortcut, _chkEnv, _chkAutoLaunch;
+        private CheckBox _chkShortcut, _chkAutoLaunch;
         private StackPanel _detList;
         private ListBox _logList;
         private Grid _busyRing;
         private RotateTransform _busyRotate;
         private Grid _titleBar;
 
-        private TextBlock _detApp, _detPort, _detSysProxy, _detTun, _detEnv, _detShortcut, _detRunning;
-        private Ellipse _dotApp, _dotPort, _dotSysProxy, _dotTun, _dotEnv, _dotShortcut, _dotRunning;
+        private TextBlock _detApp, _detPort, _detSysProxy, _detTun, _detCodexProxy, _detShortcut, _detRunning;
+        private Ellipse _dotApp, _dotPort, _dotSysProxy, _dotTun, _dotCodexProxy, _dotShortcut, _dotRunning;
         private bool _busy;
         private Forms.NotifyIcon _trayIcon;
         private Forms.ContextMenuStrip _trayMenu;
@@ -140,7 +140,6 @@ namespace ChatGPTProxyManager
             _btnMin = Find<Button>("BtnMin");
             _btnClose = Find<Button>("BtnClose");
             _chkShortcut = Find<CheckBox>("ChkShortcut");
-            _chkEnv = Find<CheckBox>("ChkEnv");
             _chkAutoLaunch = Find<CheckBox>("ChkAutoLaunch");
             _detList = Find<StackPanel>("DetList");
             _logList = Find<ListBox>("LogList");
@@ -155,7 +154,6 @@ namespace ChatGPTProxyManager
             _txtHost.Text = _settings.ProxyHost;
             _txtPort.Text = _settings.ProxyPort.ToString();
             _chkShortcut.IsChecked = _settings.OptTakeOverShortcut;
-            _chkEnv.IsChecked = _settings.OptSetEnvVars;
             _chkAutoLaunch.IsChecked = _settings.OptAutoLaunch;
 
             _logList.ItemsSource = _logItems;
@@ -170,7 +168,7 @@ namespace ChatGPTProxyManager
             AddDetRow("代理端口", out _dotPort, out _detPort);
             AddDetRow("系统代理", out _dotSysProxy, out _detSysProxy);
             AddDetRow("TUN 模式", out _dotTun, out _detTun);
-            AddDetRow("环境变量", out _dotEnv, out _detEnv);
+            AddDetRow("Codex .env", out _dotCodexProxy, out _detCodexProxy);
             AddDetRow("快捷方式", out _dotShortcut, out _detShortcut);
             AddDetRow("运行状态", out _dotRunning, out _detRunning);
         }
@@ -232,14 +230,11 @@ namespace ChatGPTProxyManager
             _btnClearLog.Click += OnClearLogClick;
             _txtPort.PreviewTextInput += OnPortPreviewTextInput;
             _chkShortcut.Click += delegate { ReadSettingsFromUi(); };
-            _chkEnv.Click += delegate { ReadSettingsFromUi(); };
             _chkAutoLaunch.Click += delegate { ReadSettingsFromUi(); };
             // ToggleButton/CheckBox 被辅助功能（automation）触发时只发 Checked/Unchecked，
             // 不发 Click，所以这里两种事件都接上，并用标志位避免回环
             _chkShortcut.Checked += OnOptionChanged;
             _chkShortcut.Unchecked += OnOptionChanged;
-            _chkEnv.Checked += OnOptionChanged;
-            _chkEnv.Unchecked += OnOptionChanged;
             _chkAutoLaunch.Checked += OnOptionChanged;
             _chkAutoLaunch.Unchecked += OnOptionChanged;
             _btnThemeLight.Checked += OnThemeSegmentToggled;
@@ -600,7 +595,6 @@ namespace ChatGPTProxyManager
             if (int.TryParse(_txtPort.Text == null ? "" : _txtPort.Text.Trim(), out port) && port > 0 && port < 65536)
                 _settings.ProxyPort = port;
             _settings.OptTakeOverShortcut = _chkShortcut.IsChecked == true;
-            _settings.OptSetEnvVars = _chkEnv.IsChecked == true;
             _settings.OptAutoLaunch = _chkAutoLaunch.IsChecked == true;
             _settings.Save();
         }
@@ -681,21 +675,21 @@ namespace ChatGPTProxyManager
                 _detTun.Text = "未启用（无需开启）";
             }
 
-            // —— 环境变量
-            if (d.EnvMatches)
+            // —— 本机 Codex 代理
+            if (d.CodexProxyMatches)
             {
-                _dotEnv.Fill = Resource("Success");
-                _detEnv.Text = d.EnvProxyUrl;
+                _dotCodexProxy.Fill = Resource("Success");
+                _detCodexProxy.Text = d.CodexProxyUrl;
             }
-            else if (!string.IsNullOrEmpty(d.EnvProxyUrl))
+            else if (!string.IsNullOrEmpty(d.CodexProxyUrl))
             {
-                _dotEnv.Fill = Resource("Warning");
-                _detEnv.Text = d.EnvProxyUrl + "（与当前设置不一致）";
+                _dotCodexProxy.Fill = Resource("Warning");
+                _detCodexProxy.Text = d.CodexProxyUrl + "（与当前设置不一致）";
             }
             else
             {
-                _dotEnv.Fill = Resource("Neutral");
-                _detEnv.Text = "未设置";
+                _dotCodexProxy.Fill = Resource("Neutral");
+                _detCodexProxy.Text = "启动时同步";
             }
 
             // —— 快捷方式
@@ -729,16 +723,16 @@ namespace ChatGPTProxyManager
             else if (d.AppRunningWithProxy)
             {
                 _dotRunning.Fill = Resource("Success");
-                _detRunning.Text = "运行中 · 已通过代理";
+                _detRunning.Text = "运行中 · 带代理参数";
             }
             else
             {
                 _dotRunning.Fill = Resource("Warning");
-                _detRunning.Text = "运行中 · 未走代理";
+                _detRunning.Text = "运行中 · 未检测到代理参数";
             }
 
             // —— 顶部状态
-            bool configured = d.EnvMatches && lnkCount > 0;
+            bool configured = lnkCount > 0;
 
             if (d.App == null)
             {
@@ -755,10 +749,9 @@ namespace ChatGPTProxyManager
                 SetHero(HeroState.Ok, "代理已就绪",
                     "桌面和开始菜单中的代理快捷方式已可通过 " + proxyDesc + " 启动 ChatGPT。");
             }
-            else if (d.EnvMatches || lnkCount > 0 || d.DesktopTakenOver)
+            else if (d.CodexProxyMatches)
             {
-                SetHero(HeroState.Warn, "配置不完整",
-                    "部分设置缺失，点击「一键开启」即可补齐。");
+                SetHero(HeroState.Ok, "Codex 代理已同步", "本机 Codex 启动时读取 " + proxyDesc + "。");
             }
             else
             {
@@ -825,7 +818,7 @@ namespace ChatGPTProxyManager
 
             DetectResult detect = await Task.Factory.StartNew(delegate { return Detector.Run(settings); });
             ApplyDetect(detect);
-            SetBusy(false, "已开启 · 代理 " + settings.Endpoint);
+            SetBusy(false, outcome.RestartRequired ? "已同步 · 重启 ChatGPT 生效" : "已开启 · 代理 " + settings.Endpoint);
         }
 
         private async void OnLaunchClick(object sender, RoutedEventArgs e)
@@ -834,24 +827,21 @@ namespace ChatGPTProxyManager
             ReadSettingsFromUi();
             SetBusy(true, "正在启动 ChatGPT…");
             var settings = _settings;
-            string error = await Task.Factory.StartNew(delegate
+            try
             {
-                try { Operations.LaunchNow(settings, true); return null; }
-                catch (Exception ex) { return ex.Message; }
-            });
-            if (error != null)
-            {
-                Log("启动失败：" + error, LogKind.Error);
-                if (_window.IsVisible)
-                    MessageBox.Show(_window, error, AppConstants.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
-                else NotifyTrayError(error);
-                SetBusy(false, "启动失败");
-            }
-            else
-            {
-                SetBusy(false, "已启动");
+                bool needsRestart = await Task.Factory.StartNew(delegate { return Operations.LaunchNow(settings); });
+                SetBusy(false, needsRestart ? "已同步 · 重启 ChatGPT 生效" : "已打开 ChatGPT");
+                if (needsRestart && !_window.IsVisible) NotifyTrayError(Operations.RestartToApply);
                 DetectResult detect = await Task.Factory.StartNew(delegate { return Detector.Run(settings); });
                 ApplyDetect(detect);
+            }
+            catch (Exception ex)
+            {
+                Log("启动失败：" + ex.Message, LogKind.Error);
+                if (_window.IsVisible)
+                    MessageBox.Show(_window, ex.Message, AppConstants.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+                else NotifyTrayError(ex.Message);
+                SetBusy(false, "启动失败");
             }
         }
 
@@ -859,7 +849,7 @@ namespace ChatGPTProxyManager
         {
             if (_busy) return;
             var confirm = MessageBox.Show(_window,
-                "将移除环境变量、删除本程序创建的快捷方式，并恢复桌面原始「ChatGPT」快捷方式。\n\n是否继续？",
+                "将撤销本程序同步的 Codex 代理配置、删除本程序创建的快捷方式，并恢复桌面原始「ChatGPT」快捷方式。\n\n是否继续？",
                 AppConstants.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (confirm != MessageBoxResult.Yes) return;
 
@@ -875,7 +865,13 @@ namespace ChatGPTProxyManager
             SetBusy(true, "正在还原…");
             Log("=== 一键还原 ===", LogKind.Info);
             var settings = _settings;
-            await Task.Factory.StartNew(delegate { Operations.Restore(settings, closeApp); });
+            try { await Task.Factory.StartNew(delegate { Operations.Restore(closeApp); }); }
+            catch (Exception ex)
+            {
+                Log("还原失败：" + ex.Message, LogKind.Error);
+                SetBusy(false, "还原失败");
+                return;
+            }
 
             DetectResult detect = await Task.Factory.StartNew(delegate { return Detector.Run(settings); });
             ApplyDetect(detect);

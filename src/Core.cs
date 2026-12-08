@@ -127,9 +127,7 @@ namespace ChatGPTProxyManager
         public string ProxyHost = "127.0.0.1";
         public int ProxyPort = 7897;
         public bool OptTakeOverShortcut = true;
-        public bool OptSetEnvVars = true;
         public bool OptAutoLaunch = true;
-        public bool OptSystemProxyFrame = true;   // 启动帧内临时系统代理（给登录跳转用）
         public string Theme = "light";    // light / dark / system
 
         public string Endpoint { get { return ProxyHost + ":" + ProxyPort.ToString(); } }
@@ -157,9 +155,7 @@ namespace ChatGPTProxyManager
                             if (int.TryParse(v, out p) && p > 0 && p < 65536) s.ProxyPort = p;
                         }
                         else if (k == "optTakeOverShortcut") s.OptTakeOverShortcut = v == "1";
-                        else if (k == "optSetEnvVars") s.OptSetEnvVars = v == "1";
                         else if (k == "optAutoLaunch") s.OptAutoLaunch = v == "1";
-                        else if (k == "optSystemProxyFrame") s.OptSystemProxyFrame = v == "1";
                         else if (k == "theme" && v.Length > 0) s.Theme = v;
                     }
                 }
@@ -178,9 +174,7 @@ namespace ChatGPTProxyManager
                 sb.AppendLine("proxyHost=" + ProxyHost);
                 sb.AppendLine("proxyPort=" + ProxyPort.ToString());
                 sb.AppendLine("optTakeOverShortcut=" + (OptTakeOverShortcut ? "1" : "0"));
-                sb.AppendLine("optSetEnvVars=" + (OptSetEnvVars ? "1" : "0"));
                 sb.AppendLine("optAutoLaunch=" + (OptAutoLaunch ? "1" : "0"));
-                sb.AppendLine("optSystemProxyFrame=" + (OptSystemProxyFrame ? "1" : "0"));
                 sb.AppendLine("theme=" + Theme);
                 File.WriteAllText(Paths.SettingsFile, sb.ToString(), Encoding.UTF8);
             }
@@ -244,115 +238,6 @@ namespace ChatGPTProxyManager
     {
         private const string KeyPath = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
 
-        /// <summary>临时打开 WinINET 系统代理（给默认浏览器的登录跳转用）</summary>
-        public static void Enable(string host, int port)
-        {
-            try
-            {
-                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(KeyPath))
-                {
-                    if (key == null) return;
-                    key.SetValue("ProxyEnable", 1, RegistryValueKind.DWord);
-                    key.SetValue("ProxyServer", host + ":" + port.ToString(), RegistryValueKind.String);
-                    key.SetValue("ProxyOverride", DefaultProxyOverride(), RegistryValueKind.String);
-                }
-                Refresh();
-                LogBus.Write("已临时打开系统代理（仅限本次启动窗口，稍后自动关闭）", LogKind.Detail);
-            }
-            catch (Exception ex)
-            {
-                LogBus.Write("临时系统代理打开失败：" + ex.Message, LogKind.Warn);
-            }
-        }
-
-        /// <summary>关闭系统代理（不动用户的其它代理覆盖项，只关开关）</summary>
-        public static void Disable()
-        {
-            try
-            {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(KeyPath, true))
-                {
-                    if (key == null) return;
-                    object enabled = key.GetValue("ProxyEnable");
-                    // 只在“开关确实是我们开的”时才关，避免误关用户手动开的代理
-                    key.SetValue("ProxyEnable", 0, RegistryValueKind.DWord);
-                }
-                Refresh();
-                LogBus.Write("已恢复系统代理为关闭", LogKind.Detail);
-            }
-            catch (Exception ex)
-            {
-                LogBus.Write("系统代理恢复失败：" + ex.Message, LogKind.Warn);
-            }
-        }
-
-        private static string DefaultProxyOverride()
-        {
-            string existing = null;
-            try
-            {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(KeyPath))
-                {
-                    if (key != null) existing = key.GetValue("ProxyOverride") as string;
-                }
-            }
-            catch { }
-            if (!string.IsNullOrEmpty(existing)) return existing;
-            return "localhost;127.*;10.*;172.16.*;172.17.*;172.18.*;172.19.*;172.2?.*;172.30.*;172.31.*;192.168.*;<local>";
-        }
-
-        /// <summary>广播设置变化，让浏览器/新进程立刻感知</summary>
-        private static void Refresh()
-        {
-            try
-            {
-                IntPtr result;
-                Native.SendMessageTimeout(new IntPtr(0xffff), 0x001A, IntPtr.Zero, "Internet Settings",
-                    0x0002, 3000, out result);
-                // WinINET 全局刷新（立即生效于控制面板级别设置）
-                Native.InternetSetOption(IntPtr.Zero, 39, IntPtr.Zero, 0);   // INTERNET_OPTION_SETTINGS_CHANGED
-                Native.InternetSetOption(IntPtr.Zero, 37, IntPtr.Zero, 0);   // INTERNET_OPTION_REFRESH
-            }
-            catch { }
-        }
-
-        /// <summary>系统代理是否已被打开且指向本工具配置的端口（还原时的判定依据）</summary>
-        public static bool IsOurServerProxyOn(string host, int port)
-        {
-            try
-            {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(KeyPath))
-                {
-                    if (key == null) return false;
-                    object enabled = key.GetValue("ProxyEnable");
-                    if (enabled == null || Convert.ToInt32(enabled) != 1) return false;
-                    string server = key.GetValue("ProxyServer") as string;
-                    if (string.IsNullOrEmpty(server)) return false;
-                    return string.Equals(server.Trim(), host + ":" + port.ToString(),
-                        StringComparison.OrdinalIgnoreCase);
-                }
-            }
-            catch { return false; }
-        }
-
-        /// <summary>读取当前 WinINET 系统代理开关状态</summary>
-        public static bool IsEnabled()
-        {
-            try
-            {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(KeyPath))
-                {
-                    if (key != null)
-                    {
-                        object v = key.GetValue("ProxyEnable");
-                        return v != null && Convert.ToInt32(v) == 1;
-                    }
-                }
-            }
-            catch { }
-            return false;
-        }
-
         public static string ModeLabel()
         {
             try
@@ -369,82 +254,10 @@ namespace ChatGPTProxyManager
             catch { return "系统代理 · 未读取"; }
         }
 
-        /// <summary>记录“启动前系统代理本就是关着的”这一事实，供还原判断使用</summary>
-        private static bool _wasOffWhenFrameOpened = true;
-
-        public static void ResetDisabledFlag(bool proxyWasOff)
-        {
-            _wasOffWhenFrameOpened = proxyWasOff;
-        }
-
-        /// <summary>仅刷新通知（不修改开关），用于用户本来开着系统代理的场景</summary>
-        public static void RefreshOnly()
-        {
-            Refresh();
-        }
-
-        /// <summary>
-        /// 打开临时系统代理并启动自动收尾守护。
-        /// 与启动流程解耦：无论后续走启动还是激活已运行实例，到期都会恢复为打开前的状态。
-        /// </summary>
-        private static bool _closChildSpawned;
-
-        /// <summary>
-        /// 打开临时系统代理并安排自动收尾。
-        /// 收尾由独立进程执行：启动器在 --launch 模式下会立即退出，进程内线程会随进程终止，
-        /// 因此用 `--sysproxy-timeout` 子进程兜底，保证无论调用方生命周期如何都会恢复原状态。
-        /// </summary>
-        public static void OpenWithAutoClose(string host, int port, int windowSeconds)
-        {
-            bool wasOff = !IsEnabled();
-            Enable(host, port);
-            try
-            {
-                if (!_closChildSpawned)
-                {
-                    _closChildSpawned = true;
-                    string exe = Paths.ExePath;
-                    var psi = new ProcessStartInfo(exe, "--sysproxy-timeout " + host + " " + port.ToString() +
-                        " " + windowSeconds.ToString());
-                    psi.UseShellExecute = false;
-                    psi.CreateNoWindow = true;
-                    Process.Start(psi);
-                }
-                else
-                {
-                    bool wasOffForThread = wasOff;
-                    ThreadPool.QueueUserWorkItem(delegate
-                    {
-                        Thread.Sleep(TimeSpan.FromSeconds(windowSeconds));
-                        if (wasOffForThread) Disable();
-                        else RefreshOnly();
-                    });
-                }
-            }
-            catch (Exception ex)
-            {
-                LogBus.Write("临时系统代理收尾进程启动失败，改用进程内延时：" + ex.Message, LogKind.Warn);
-                bool wasOffForThread = wasOff;
-                ThreadPool.QueueUserWorkItem(delegate
-                {
-                    Thread.Sleep(TimeSpan.FromSeconds(windowSeconds));
-                    if (wasOffForThread) Disable();
-                    else RefreshOnly();
-                });
-            }
-        }
     }
 
     internal static class Native
     {
-        [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
-        public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, string lParam,
-            uint flags, uint timeout, out IntPtr result);
-
-        [DllImport("wininet.dll", CharSet = CharSet.Auto, SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool InternetSetOption(IntPtr hInternet, int option, IntPtr buffer, int bufferLength);
-
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
@@ -476,68 +289,6 @@ namespace ChatGPTProxyManager
     internal static class EnvUtil
     {
         public static readonly string[] ProxyVarNames = new string[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY" };
-        public const string NoProxyName = "NO_PROXY";
-        public const string DefaultNoProxy = "localhost,127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16";
-
-        public static string GetUser(string name)
-        {
-            try { return Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User); }
-            catch { return null; }
-        }
-
-        // 直接写注册表：Environment.SetEnvironmentVariable(..., User) 每次都会做一次跨进程广播，
-        // 单个变量耗时可达秒级，这里改为统一由 Broadcast() 通知一次。
-        public static void SetUser(string name, string value)
-        {
-            using (RegistryKey key = Registry.CurrentUser.CreateSubKey("Environment"))
-            {
-                if (key != null) key.SetValue(name, value, RegistryValueKind.String);
-            }
-        }
-
-        public static void DeleteUser(string name)
-        {
-            using (RegistryKey key = Registry.CurrentUser.OpenSubKey("Environment", true))
-            {
-                if (key != null) key.DeleteValue(name, false);
-            }
-        }
-
-        public static void ApplyProcessEnv(string url)
-        {
-            try
-            {
-                Environment.SetEnvironmentVariable("HTTP_PROXY", url);
-                Environment.SetEnvironmentVariable("HTTPS_PROXY", url);
-                Environment.SetEnvironmentVariable("ALL_PROXY", url);
-                Environment.SetEnvironmentVariable("NO_PROXY", DefaultNoProxy);
-            }
-            catch { }
-        }
-
-        public static void Broadcast()
-        {
-            try
-            {
-                IntPtr result;
-                Native.SendMessageTimeout(new IntPtr(0xffff), 0x001A, IntPtr.Zero, "Environment",
-                    0x0002, 3000, out result);
-            }
-            catch { }
-        }
-
-        public static string CurrentProxyUrl()
-        {
-            string v = GetUser("HTTPS_PROXY");
-            if (string.IsNullOrEmpty(v)) v = GetUser("HTTP_PROXY");
-            return v;
-        }
-
-        public static bool MatchesProxy(string proxyUrl)
-        {
-            string v = CurrentProxyUrl();
-            return v != null && string.Equals(v.Trim(), proxyUrl, StringComparison.OrdinalIgnoreCase);
-        }
     }
 
     internal static class NetUtil
@@ -953,8 +704,8 @@ namespace ChatGPTProxyManager
         public string SystemProxyServer;
         public bool PacConfigured;
         public List<string> TunAdapters = new List<string>();
-        public string EnvProxyUrl;
-        public bool EnvMatches;
+        public string CodexProxyUrl;
+        public bool CodexProxyMatches;
         public bool AppRunning;
         public bool AppRunningWithProxy;
         public bool ManagedDesktopLnk;
@@ -1006,8 +757,8 @@ namespace ChatGPTProxyManager
             }
             catch { }
 
-            result.EnvProxyUrl = EnvUtil.CurrentProxyUrl();
-            result.EnvMatches = EnvUtil.MatchesProxy(settings.ProxyUrl);
+            result.CodexProxyUrl = CodexProxyConfig.GetManagedProxy();
+            result.CodexProxyMatches = string.Equals(result.CodexProxyUrl, settings.ProxyUrl, StringComparison.OrdinalIgnoreCase);
 
             result.ManagedDesktopLnk = ShellShortcut.PointsTo(Paths.DesktopManagedLnk, Paths.ExePath);
             result.ManagedStartMenuLnk = ShellShortcut.PointsTo(Paths.StartMenuManagedLnk, Paths.ExePath);
@@ -1024,17 +775,21 @@ namespace ChatGPTProxyManager
 
     internal static class AppLauncher
     {
-        public static bool AnyRunningWithProxy()
+        public static bool AnyRunningWithProxy(string proxyUrl = null)
         {
             try
             {
+                string pattern = @"(?:^|\s)""?" + (proxyUrl == null
+                    ? "--proxy-server="
+                    : System.Text.RegularExpressions.Regex.Escape("--proxy-server=" + proxyUrl) + @"""?(?=\s|$)");
                 using (var searcher = new ManagementObjectSearcher(
-                    "SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = 'ChatGPT.exe'"))
+                    "SELECT CommandLine FROM Win32_Process WHERE Name = 'ChatGPT.exe'"))
                 {
                     foreach (ManagementBaseObject o in searcher.Get())
                     {
                         string cmd = o["CommandLine"] as string;
-                        if (cmd != null && cmd.IndexOf("--proxy-server", StringComparison.OrdinalIgnoreCase) >= 0)
+                        if (cmd != null && System.Text.RegularExpressions.Regex.IsMatch(cmd, pattern,
+                            System.Text.RegularExpressions.RegexOptions.IgnoreCase))
                             return true;
                     }
                 }
@@ -1055,35 +810,16 @@ namespace ChatGPTProxyManager
             while (DateTime.UtcNow < deadline && Process.GetProcessesByName("ChatGPT").Length > 0)
                 Thread.Sleep(250);
             foreach (Process p in Process.GetProcessesByName("ChatGPT")) { try { p.Kill(); } catch { } }
-            foreach (Process p in Process.GetProcessesByName("codex")) { try { p.Kill(); } catch { } }
             Thread.Sleep(600);
         }
 
         /// <summary>带代理参数启动 ChatGPT，并确保窗口正常显示</summary>
-        public static void Launch(AppInfo app, string proxyUrl, Settings settings)
+        public static void Launch(AppInfo app, Uri proxy)
         {
-            string switchArg = "--proxy-server=" + proxyUrl;
-            // 修复“点登录不跳浏览器”：新版（26.1007+）的登录页在默认浏览器里打开，
-            // 而 Edge/Chrome 只认系统代理、不认环境变量——系统代理关闭时浏览器直连会被墙，
-            // 登录就卡住。因此在启动帧内临时打开 WinINET 系统代理（同一本地端口），
-            // 20 秒后自动恢复原状态；与后续启动路径完全解耦，任何分支都会按时收回。
-            if (settings == null || settings.OptSystemProxyFrame)
-            {
-                SystemProxyHelper.OpenWithAutoClose(settings.ProxyHost, settings.ProxyPort, 20);
-            }
-            if (app != null && app.IsPackaged)
-            {
-                AppActivatorActivate(app.Aumid, switchArg);
-            }
+            if (app.IsPackaged)
+                AppActivatorActivate(app.Aumid, "--proxy-server=" + proxy.GetLeftPart(UriPartial.Authority));
             else
-            {
-                string exe = app != null ? app.ExePath : null;
-                if (string.IsNullOrEmpty(exe)) throw new InvalidOperationException("未找到 ChatGPT 可执行文件");
-                var psi = new ProcessStartInfo(exe, switchArg);
-                psi.UseShellExecute = false;
-                psi.WorkingDirectory = Path.GetDirectoryName(exe);
-                Process.Start(psi);
-            }
+                using (Process.Start(ProxyEndpoint.CreateStartInfo(app.ExePath, proxy))) { }
             RestoreWindow(12);
         }
 
@@ -1124,15 +860,14 @@ namespace ChatGPTProxyManager
             return best;
         }
 
-        /// <summary>让已运行的实例把窗口显示出来：打包应用再次激活会转交给已运行实例处理</summary>
         public static void ActivateToFront(AppInfo app, string proxyUrl)
         {
-            if (app != null && app.IsPackaged)
+            if (app.IsPackaged)
             {
                 try { AppActivatorActivate(app.Aumid, "--proxy-server=" + proxyUrl); }
                 catch { }
             }
-            RestoreWindow(6);
+            RestoreWindow(8);
         }
 
         public static void RestoreWindow(int seconds)
@@ -1154,10 +889,9 @@ namespace ChatGPTProxyManager
 
     internal class EnableOutcome
     {
-        public bool EnvDone;
         public bool ShortcutsDone;
         public bool TakeOverDone;
-        public bool Launched;
+        public bool RestartRequired;
         public string Message;
     }
 
@@ -1169,20 +903,6 @@ namespace ChatGPTProxyManager
             var outcome = new EnableOutcome();
             settings.Save();
             LogBus.Write("设置已保存：代理 " + settings.Endpoint, LogKind.Detail);
-
-            if (settings.OptSetEnvVars)
-            {
-                foreach (string name in EnvUtil.ProxyVarNames) EnvUtil.SetUser(name, settings.ProxyUrl);
-                EnvUtil.SetUser(EnvUtil.NoProxyName, EnvUtil.DefaultNoProxy);
-                EnvUtil.Broadcast();
-                EnvUtil.ApplyProcessEnv(settings.ProxyUrl);
-                outcome.EnvDone = true;
-                LogBus.Write("已设置用户环境变量 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY = " + settings.ProxyUrl, LogKind.Success);
-            }
-            else
-            {
-                LogBus.Write("已跳过环境变量设置", LogKind.Detail);
-            }
 
             string args = "--launch";
             string icon = Paths.ExePath;
@@ -1235,8 +955,7 @@ namespace ChatGPTProxyManager
             {
                 try
                 {
-                    LaunchNow(settings, true);
-                    outcome.Launched = true;
+                    outcome.RestartRequired = LaunchNow(settings);
                 }
                 catch (Exception ex)
                 {
@@ -1248,44 +967,13 @@ namespace ChatGPTProxyManager
             return outcome;
         }
 
-        public static void Restore(Settings settings, bool closeApp)
+        public static void Restore(bool closeApp)
         {
-            bool removed = false;
-            foreach (string name in EnvUtil.ProxyVarNames)
-            {
-                string cur = EnvUtil.GetUser(name);
-                if (cur != null && string.Equals(cur.Trim(), settings.ProxyUrl, StringComparison.OrdinalIgnoreCase))
-                {
-                    EnvUtil.DeleteUser(name);
-                    removed = true;
-                }
-            }
-            string noProxy = EnvUtil.GetUser(EnvUtil.NoProxyName);
-            if (noProxy != null && string.Equals(noProxy.Trim(), EnvUtil.DefaultNoProxy, StringComparison.OrdinalIgnoreCase))
-            {
-                EnvUtil.DeleteUser(EnvUtil.NoProxyName);
-                removed = true;
-            }
-            if (removed)
-            {
-                EnvUtil.Broadcast();
-                LogBus.Write("已移除环境变量 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY", LogKind.Success);
-            }
-            else
-            {
-                LogBus.Write("环境变量无需清理（不是本程序设置的值）", LogKind.Detail);
-            }
+            if (CodexProxyConfig.Restore())
+                LogBus.Write("已移除管理器同步的 Codex 代理配置", LogKind.Success);
 
             RemoveIfOurs(Paths.DesktopManagedLnk, "桌面快捷方式（本地代理）");
             RemoveIfOurs(Paths.StartMenuManagedLnk, "开始菜单快捷方式（本地代理）");
-
-            // 系统代理：仅当其指向本工具所配端口（多数情况是启动帧遗留）时才关闭，
-            // 用户自己配置的其它代理不受影响
-            if (SystemProxyHelper.IsOurServerProxyOn(settings.ProxyHost, settings.ProxyPort))
-            {
-                SystemProxyHelper.Disable();
-                LogBus.Write("已关闭由本程序临时打开的系统代理", LogKind.Success);
-            }
 
             try
             {
@@ -1321,7 +1009,7 @@ namespace ChatGPTProxyManager
                 AppLauncher.CloseAll(4000);
                 LogBus.Write("ChatGPT 已关闭", LogKind.Success);
             }
-            LogBus.Write("还原完成，系统恢复为“不使用代理直连”的状态", LogKind.Success);
+            LogBus.Write("已还原管理器的 Codex 配置和快捷方式", LogKind.Success);
         }
 
         private static void RemoveIfOurs(string lnkPath, string label)
@@ -1340,38 +1028,36 @@ namespace ChatGPTProxyManager
             }
         }
 
-        /// <summary>启动 ChatGPT（带代理）。restartIfNeeded 为真时会处理已在运行的实例。</summary>
-        public static void LaunchNow(Settings settings, bool restartIfNeeded)
+        public const string RestartToApply = "代理配置已同步。完全退出 ChatGPT 后再次启动，即可应用当前代理。";
+
+        /// <returns>现有 ChatGPT 实例需要重新启动才会加载配置时返回 true。</returns>
+        public static bool LaunchNow(Settings settings)
         {
             AppInfo app = AppFinder.Find();
             if (app == null || string.IsNullOrEmpty(app.ExePath))
                 throw new InvalidOperationException("未找到 ChatGPT 桌面版");
 
-            EnvUtil.ApplyProcessEnv(settings.ProxyUrl);
+            Uri proxy = ProxyEndpoint.Parse(settings.ProxyUrl);
+            string url = proxy.GetLeftPart(UriPartial.Authority);
+            if (!NetUtil.IsListening(proxy.DnsSafeHost, proxy.Port, 900))
+                throw new InvalidOperationException("代理端口 " + proxy.Authority + " 未监听");
 
-            if (!NetUtil.IsListening(settings.ProxyHost, settings.ProxyPort, 900))
-                throw new InvalidOperationException("代理端口 " + settings.Endpoint + " 未监听");
+            bool updated = CodexProxyConfig.Sync(proxy);
+            LogBus.Write("本机 Codex .env 代理：" + url, LogKind.Success);
 
-            if (Process.GetProcessesByName("ChatGPT").Length > 0 && !AppLauncher.AnyRunningWithProxy())
+            if (Process.GetProcessesByName("ChatGPT").Length > 0)
             {
-                if (!restartIfNeeded)
-                {
-                    LogBus.Write("ChatGPT 已在运行（未启用代理），请先退出后重试", LogKind.Warn);
-                    return;
-                }
-                LogBus.Write("检测到未启用代理的实例，正在重启…", LogKind.Warn);
-                AppLauncher.CloseAll(6000);
-            }
-            else if (Process.GetProcessesByName("ChatGPT").Length > 0)
-            {
-                LogBus.Write("ChatGPT 已在运行（已启用代理），正在切换到前台", LogKind.Detail);
-                AppLauncher.ActivateToFront(app, settings.ProxyUrl);
-                return;
+                bool needsRestart = updated || !AppLauncher.AnyRunningWithProxy(url);
+                LogBus.Write(needsRestart ? RestartToApply : "ChatGPT 已在运行，正在切换到前台",
+                    needsRestart ? LogKind.Warn : LogKind.Info);
+                AppLauncher.ActivateToFront(app, url);
+                return needsRestart;
             }
 
-            LogBus.Write("正在以代理 " + settings.Endpoint + " 启动 ChatGPT…", LogKind.Info);
-            AppLauncher.Launch(app, settings.ProxyUrl, settings);
-            LogBus.Write("ChatGPT 已启动，Chromium 网络栈走 " + settings.ProxyUrl, LogKind.Success);
+            LogBus.Write("正在以代理 " + proxy.Authority + " 启动 ChatGPT…", LogKind.Info);
+            AppLauncher.Launch(app, proxy);
+            LogBus.Write("ChatGPT 已启动，Chromium 代理：" + url, LogKind.Success);
+            return false;
         }
     }
 }

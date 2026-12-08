@@ -551,8 +551,6 @@
                         <StackPanel Margin="0,13,0,0">
                           <CheckBox x:Name="ChkShortcut" Style="{StaticResource Check}" IsChecked="True"
                                     Content="接管桌面「ChatGPT」快捷方式（自动备份原快捷方式）" />
-                          <CheckBox x:Name="ChkEnv" Style="{StaticResource Check}" IsChecked="True"
-                                    Content="设置命令行环境变量 HTTP(S)_PROXY" />
                           <CheckBox x:Name="ChkAutoLaunch" Style="{StaticResource Check}" IsChecked="True" Margin="0"
                                     Content="开启后立即启动 ChatGPT" />
                         </StackPanel>
