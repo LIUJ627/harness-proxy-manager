@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Diagnostics;
 using System.IO;
 using System.Threading;
 
@@ -23,7 +22,7 @@ namespace AIProxyTray
             return TargetApps.ProcessInSession(Path.GetFileNameWithoutExtension(GeminiInstallation.ExecutableName));
         }
 
-        public static int Launch(string path)
+        public static int Launch(string path, Uri proxy)
         {
             string executable = GeminiInstallation.ResolveExecutable(path);
             if (executable.Length == 0 && !string.IsNullOrWhiteSpace(path))
@@ -44,20 +43,7 @@ namespace AIProxyTray
                     if (IsRunning() == true)
                         throw new InvalidOperationException("Gemini 已在运行。可从 Gemini 自己的托盘图标打开窗口。");
                     LogBus.Write("Gemini 启动程序：" + executable, LogKind.Detail);
-                    LogBus.Write("Gemini 启动网络为 Windows 当前网络 · " + SystemProxyHelper.ModeLabel(), LogKind.Detail);
-                    // The signed Windows client rejects Chromium proxy switches.
-                    var start = new ProcessStartInfo(executable)
-                    {
-                        UseShellExecute = false,
-                        WorkingDirectory = Path.GetDirectoryName(executable)
-                    };
-                    using (Process process = Process.Start(start))
-                    {
-                        if (process == null) throw new InvalidOperationException("无法创建 Gemini 进程。");
-                        if (process.WaitForExit(2500))
-                            throw new InvalidOperationException("Gemini 启动后很快退出，退出码 " + process.ExitCode + "。");
-                        return process.Id;
-                    }
+                    return GeminiProcessProxy.Launch(executable, proxy);
                 }
                 finally { gate.ReleaseMutex(); }
             }

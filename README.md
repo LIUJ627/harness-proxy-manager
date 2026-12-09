@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-在 Windows 上从同一个窗口或系统托盘启动 **ChatGPT、Antigravity 和 Gemini**。ChatGPT 和 Antigravity 可以使用本地 HTTP 或混合代理端口，Gemini 沿用 Windows 当前网络。
+在 Windows 上从同一个窗口或系统托盘启动 **ChatGPT、Antigravity 和 Gemini**。ChatGPT 和 Antigravity 使用本地 HTTP 或混合代理端口。Gemini 使用 Clash 混合端口按进程转发。
 
 [![Release](https://img.shields.io/github/v/release/LIUJ627/harness-proxy-manager?label=Windows%20Release&style=flat-square&color=4f8cff)](https://github.com/LIUJ627/harness-proxy-manager/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-3ddc97?style=flat-square)](LICENSE)
@@ -29,9 +29,19 @@ Get-FileHash .\AIProxyTray-Windows.zip -Algorithm SHA256
 | --- | --- | --- |
 | **ChatGPT** | 识别微软商店版和独立安装版。启动时为界面传入 `--proxy-server`，并把同一地址同步到本机 Codex 的 `.env`。默认 `127.0.0.1:7897` | HTTP CONNECT 到 `chatgpt.com:443` |
 | **Antigravity** | 自动查找或手动选择 `Antigravity.exe`。向启动的进程传入代理参数和环境变量。默认 `127.0.0.1:7890` | 经代理访问会话后端 `daily-cloudcode-pa.googleapis.com`，卡片显示连通状态与耗时，HTTP 状态码记录在日志 |
-| **Gemini** | 查找本机的 Gemini Windows 版，也可手动指定 `Gemini.exe`。程序沿用 Windows 当前网络 | 经卡片填写的代理访问 `gemini.google.com`，默认测试端口 `7890`。该地址仅用于测试 |
+| **Gemini** | 查找本机的 Gemini Windows 版，也可手动指定 `Gemini.exe`。由 AI Proxy Tray 启动转发组件，经 `127.0.0.1:7890` 混合端口代理 Gemini 进程 | 经同一端口探测 `gemini.google.com` |
 
-如果 Gemini 桌面版显示离线，可在 Clash 开启「系统代理」，或使用已配置的 TUN 路由。随后从 Gemini 自己的托盘菜单完全退出，再从启动器打开。启动日志记录当前 Windows 系统代理状态。
+### 首次准备 Gemini 进程代理
+
+Windows x64 上，先启动 Clash 的混合端口，然后在管理员 Windows PowerShell 运行 ZIP 里的 `Prepare-GeminiProxy.ps1`。源码中脚本位于 `build/`。脚本从上游下载并核对签名驱动和代理组件的校验值，将转发组件安装到 Program Files，并为该组件添加专用防火墙规则。安装驱动时网络可能短暂重新连接。
+
+```powershell
+.\Prepare-GeminiProxy.ps1 -Port 7890
+```
+
+准备完成后，以普通用户运行 AI Proxy Tray，保持系统代理和 TUN 关闭，从应用卡片或托盘启动 Gemini。启动器随 Gemini 会话管理后台转发进程。Gemini 的网络过滤驱动和组件只在首次准备时安装。组件使用现有 Windows DNS，Clash 出站仍根据你的分流规则选择节点。若调整混合端口，先完全退出 Gemini，再用新端口重新运行准备脚本并更新 Gemini 卡片配置。
+
+转发组件使用独立的 [ProxiFyre](https://github.com/wiresock/proxifyre) 和 [Windows Packet Filter](https://github.com/wiresock/ndisapi) 上游发布包。
 
 ChatGPT 的 Codex 配置默认写入 `%USERPROFILE%\.codex\.env`。设置了 `CODEX_HOME` 时使用对应目录。程序保留原有条目，更新自己的代理区块。若 ChatGPT 已运行，完全退出再从托盘或窗口启动即可应用新配置。Windows 系统代理和用户级环境变量由用户自行管理，外部登录浏览器使用其现有网络设置。
 

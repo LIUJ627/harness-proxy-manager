@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-Launch **ChatGPT, Antigravity, and Gemini** from one Windows dashboard or the notification area. ChatGPT and Antigravity can use a local HTTP or mixed proxy port. Gemini uses the current Windows network route.
+Launch **ChatGPT, Antigravity, and Gemini** from one Windows dashboard or the notification area. ChatGPT and Antigravity use a local HTTP or mixed proxy port. Gemini uses process-based forwarding to the Clash mixed port.
 
 [![Release](https://img.shields.io/github/v/release/LIUJ627/harness-proxy-manager?label=Windows%20Release&style=flat-square&color=4f8cff)](https://github.com/LIUJ627/harness-proxy-manager/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-3ddc97?style=flat-square)](LICENSE)
@@ -29,9 +29,19 @@ Get-FileHash .\AIProxyTray-Windows.zip -Algorithm SHA256
 | --- | --- | --- |
 | **ChatGPT** | Detects the Store or standalone installation. Passes `--proxy-server` to the desktop client and syncs the same address to native Codex's `.env`. Defaults to `127.0.0.1:7897` | HTTP CONNECT to `chatgpt.com:443` |
 | **Antigravity** | Detects `Antigravity.exe` or accepts a custom path. Passes a proxy argument and process-level proxy variables. Defaults to `127.0.0.1:7890` | Probes the `daily-cloudcode-pa.googleapis.com` conversation backend through the proxy. The card shows reachability and latency, and the log records the HTTP status |
-| **Gemini** | Detects the Gemini Windows app or accepts a custom executable path. Uses the current Windows network route | Proxied HTTPS to `gemini.google.com`, default test port `7890`. The configured address applies to the test |
+| **Gemini** | Detects the native Windows app or accepts a custom executable path. AI Proxy Tray starts a forwarder for `Gemini.exe` through `127.0.0.1:7890` by default | Proxied HTTPS to `gemini.google.com` through the same port |
 
-If Gemini for Windows reports that it is offline, enable System Proxy in Clash or use an existing TUN route. Quit Gemini from its own notification area menu and open it again from the launcher. The launch log records the current Windows system proxy status.
+### Gemini process forwarding setup
+
+On Windows x64, open your Clash mixed port and run the included `Prepare-GeminiProxy.ps1` in an administrator Windows PowerShell window. The source script is under `build/`. Setup verifies the upstream downloads, installs the signed network filter driver, stages the helper in Program Files, and adds firewall rules scoped to the helper executable. The network connection may briefly restart during driver installation.
+
+```powershell
+.\Prepare-GeminiProxy.ps1 -Port 7890
+```
+
+After setup, run AI Proxy Tray as a regular user with Windows System Proxy and TUN off. The launcher starts the forwarder alongside Gemini and stops it when the Gemini session ends. Windows continues to resolve DNS. Clash chooses the outbound route according to your profile. To change the mixed port, exit Gemini, rerun setup with the new port, and update the Gemini card.
+
+Forwarding uses the standalone upstream releases of [ProxiFyre](https://github.com/wiresock/proxifyre) and [Windows Packet Filter](https://github.com/wiresock/ndisapi).
 
 The Codex configuration goes to `%USERPROFILE%\.codex\.env` or the `.env` in `CODEX_HOME` when configured. The launcher preserves existing entries and manages its own proxy block. Fully exit and relaunch a running ChatGPT instance to apply a different port. The launcher leaves Windows system proxy and user environment settings under your control. External sign-in browsers use their existing network settings.
 

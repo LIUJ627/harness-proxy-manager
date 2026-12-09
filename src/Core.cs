@@ -22,7 +22,7 @@ namespace AIProxyTray
         public const string ProductName = "AI Proxy Tray";
         public const string ExecutableName = "AIProxyTray";
         public const string PreviousExecutableName = "ChatGPTProxyManager";
-        public const string Version = "1.0.2";
+        public const string Version = "1.1.0";
         public const string ManagedShortcutName = "ChatGPT（本地代理）.lnk";
         public const string AppShortcutName = "ChatGPT.lnk";
         public const string PackagePrefix = "OpenAI.Codex_";

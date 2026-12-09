@@ -29,13 +29,13 @@ namespace AIProxyTray
             Definition = definition;
             _endpoint = endpoint;
             _executable = executable;
-            _activity = definition.UsesSystemRouting ? "启动沿用当前系统网络。代理地址用于 HTTPS 测试。" : "";
+            _activity = "";
         }
 
         public string Name { get { return Definition.Name; } }
         public string Icon { get { return Definition.Icon; } }
         public string PathLabel { get { return Definition.PathLabel; } }
-        public string ProxyLabel { get { return Definition.UsesSystemRouting ? "HTTPS 测试代理地址" : "HTTP 代理地址"; } }
+        public string ProxyLabel { get { return Definition.ProxyLabel ?? "HTTP 代理地址"; } }
         public bool HasAppLogs { get { return Definition.LogsDirectory != null; } }
         public string LaunchLabel { get { return "启动 " + Name; } }
         public string ConfigureLabel { get { return "配置 " + Name; } }
@@ -221,8 +221,7 @@ namespace AIProxyTray
         {
             for (int i = 0; i < _cards.Length; i++)
             {
-                string action = _cards[i].Definition.UsesSystemRouting ? "打开 " : "通过代理打开 ";
-                entries[i].Text = action + _cards[i].Name + "  ·  " + _cards[i].RunText;
+                entries[i].Text = "通过代理打开 " + _cards[i].Name + "  ·  " + _cards[i].RunText;
                 entries[i].Enabled = _cards[i].Available;
             }
         }
@@ -277,12 +276,11 @@ namespace AIProxyTray
                 (action == ProfileAction.Probe ? "正在通过代理访问 " + card.Definition.ProbeUrl.Host + "…" : "正在保存…");
             try
             {
-                Uri proxy = action == ProfileAction.Launch && card.Definition.UsesSystemRouting
-                    ? null : ProxyEndpoint.Parse(card.Endpoint);
+                Uri proxy = ProxyEndpoint.Parse(card.Endpoint);
                 var profile = new TargetProfile(card.Definition)
                 {
                     ExecutablePath = (card.Executable ?? "").Trim(),
-                    ProxyAddress = proxy == null ? card.Endpoint : proxy.Authority
+                    ProxyAddress = proxy.Authority
                 };
                 try
                 {
@@ -305,9 +303,7 @@ namespace AIProxyTray
                 {
                     HttpsProbeResult result = await Task.Run(delegate { return HttpsProxyProbe.Test(proxy, card.Definition.ProbeUrl); });
                     card.SetProbe(result.Reached, result.Reached ? "HTTPS 可达" : "HTTPS 失败", result.LatencyMs);
-                    string activity = result.Reached ? card.Definition.ProbeUrl.Host + " HTTPS 可达" : result.Detail;
-                    if (card.Definition.UsesSystemRouting) activity += "\nGemini 启动使用 Windows 当前网络。";
-                    card.Activity = activity;
+                    card.Activity = result.Reached ? card.Definition.ProbeUrl.Host + " HTTPS 可达" : result.Detail;
                     LogBus.Write(card.Name + " " + result.Detail, result.Reached ? LogKind.Success : LogKind.Warn);
                 }
                 else card.Activity = "配置已保存。";
@@ -391,8 +387,7 @@ namespace AIProxyTray
         private void UpdateHeader(bool? listening)
         {
             _headerAddress.Text = _selected.Name + "  ·  " + _selected.Endpoint;
-            string service = _selected.Definition.UsesSystemRouting ? "探测端口" : "代理服务";
-            _serviceText.Text = service + (listening.HasValue ? (listening.Value ? " 开" : " 关") : " 待检测");
+            _serviceText.Text = "代理服务" + (listening.HasValue ? (listening.Value ? " 开" : " 关") : " 待检测");
             _serviceDot.HorizontalAlignment = listening == true ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             _serviceDot.SetResourceReference(Shape.FillProperty, listening == true ? "Success" : listening == false ? "Warning" : "Neutral");
         }

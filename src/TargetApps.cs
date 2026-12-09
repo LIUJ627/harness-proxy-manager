@@ -19,7 +19,7 @@ namespace AIProxyTray
         public string LaunchArgument;
         public string BrowseFilter;
         public string PathLabel;
-        public bool UsesSystemRouting;
+        public string ProxyLabel;
         public Uri ProbeUrl;
         public Func<string> FindExecutable;
         public Func<string, string> MigrateSavedExecutablePath;
@@ -29,7 +29,7 @@ namespace AIProxyTray
 
         public string LaunchSummary(int pid, Uri proxy)
         {
-            return "已启动 · PID " + pid + " · " + (UsesSystemRouting ? "当前系统网络" : proxy.Authority);
+            return "已启动 · PID " + pid + " · " + proxy.Authority;
         }
     }
 
@@ -60,12 +60,13 @@ namespace AIProxyTray
             Name = "Gemini", ProfileFile = "gemini.ini", DefaultEndpoint = "127.0.0.1:7890",
             LaunchArgument = "--launch-gemini", BrowseFilter = "Gemini Windows (Gemini.exe)|Gemini.exe",
             PathLabel = "Gemini.exe 路径（留空自动查找）",
-            UsesSystemRouting = true,
+            ProxyLabel = "Clash 混合代理地址",
             Icon = "M9,1 C9,5 12,9 17,9 C12,9 9,13 9,17 C9,13 5,9 1,9 C5,9 9,5 9,1 Z",
             ProbeUrl = new Uri("https://gemini.google.com/"),
-            FindExecutable = GeminiInstallation.FindExecutable, Launch = (path, proxy) => GeminiLauncher.Launch(path),
+            FindExecutable = GeminiInstallation.FindExecutable, Launch = GeminiLauncher.Launch,
             MigrateSavedExecutablePath = GeminiLauncher.MigrateSavedExecutablePath,
-            IsRunning = GeminiLauncher.IsRunning
+            IsRunning = GeminiLauncher.IsRunning,
+            LogsDirectory = delegate { return GeminiProcessProxy.LogsDirectory; }
         };
 
         public static readonly TargetDefinition[] All = { ChatGPT, Antigravity, Gemini };

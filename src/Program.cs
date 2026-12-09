@@ -44,6 +44,9 @@ namespace AIProxyTray
 
         private static int RunCore(string[] args)
         {
+            if (args.Length == 3 && string.Equals(args[0], GeminiProcessProxy.WorkerArgument, StringComparison.Ordinal))
+                return GeminiProcessProxy.RunWorker(args[1], args[2]);
+
             bool launchMode = false;
             bool enableMode = false;
             bool restoreMode = false;
@@ -116,7 +119,7 @@ namespace AIProxyTray
             try
             {
                 TargetProfile profile = TargetProfile.Load(target);
-                Uri proxy = target.UsesSystemRouting ? null : ProxyEndpoint.Parse(profile.ProxyAddress);
+                Uri proxy = ProxyEndpoint.Parse(profile.ProxyAddress);
                 int pid = profile.Start(proxy);
                 LogBus.Write(target.Name + " " + target.LaunchSummary(pid, proxy), LogKind.Success);
                 return 0;
