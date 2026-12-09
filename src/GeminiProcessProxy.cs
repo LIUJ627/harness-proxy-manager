@@ -15,6 +15,7 @@ namespace AIProxyTray
     internal static class GeminiProcessProxy
     {
         public const string WorkerArgument = "--gemini-proxy-worker";
+        private const string EngineLogVariable = "AIPROXYTRAY_GEMINI_ENGINE_LOG";
         private static readonly string InstallDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AIProxyTray Gemini Forwarder");
 
@@ -80,13 +81,17 @@ namespace AIProxyTray
                 finally { foreach (Process engine in engines) engine.Dispose(); }
                 VerifySocksPort(port);
 
-                using (SafeFileHandle job = CreateWorkerJob())
-                using (Process engine = Process.Start(new ProcessStartInfo(enginePath, "--allow-not-admin")
+                Directory.CreateDirectory(LogsDirectory);
+                string log = Path.Combine(LogsDirectory, "forwarder-" + Guid.NewGuid().ToString("N") + ".log");
+                var start = new ProcessStartInfo(enginePath, "--allow-not-admin")
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,
                     WorkingDirectory = InstallDirectory
-                }))
+                };
+                start.EnvironmentVariables[EngineLogVariable] = log;
+                using (SafeFileHandle job = CreateWorkerJob())
+                using (Process engine = Process.Start(start))
                 {
                     if (engine == null) throw new InvalidOperationException("无法启动 Gemini 转发组件。");
                     if (!AssignProcessToJobObject(job, engine.Handle))
@@ -95,7 +100,7 @@ namespace AIProxyTray
                         if (!engine.HasExited) engine.Kill();
                         throw error;
                     }
-                    WaitForEngine(engine, portText);
+                    WaitForEngine(engine, portText, log);
                     using (Process app = Process.Start(new ProcessStartInfo(executable)
                     {
                         UseShellExecute = false,
@@ -163,20 +168,23 @@ namespace AIProxyTray
             throw new InvalidOperationException("Clash 的 127.0.0.1:" + port + " 需要开启无需认证的 SOCKS5 混合端口。");
         }
 
-        private static void WaitForEngine(Process engine, string port)
+        private static void WaitForEngine(Process engine, string port, string log)
         {
-            string log = Path.Combine(LogsDirectory, "forwarder-" + engine.Id + ".log");
             string route = "Successfully associated Gemini.exe to 127.0.0.1:" + port + " SOCKS5 proxy";
             var watch = Stopwatch.StartNew();
             while (watch.ElapsedMilliseconds < 10000)
             {
                 if (engine.HasExited) throw new InvalidOperationException("Gemini 转发组件退出，退出码 " + engine.ExitCode + "。请检查驱动和组件日志。");
-                if (File.Exists(log) && File.GetLastWriteTimeUtc(log) >= engine.StartTime.ToUniversalTime())
+                if (File.Exists(log))
                 {
                     try
                     {
-                        string contents = File.ReadAllText(log, Encoding.UTF8);
-                        if (contents.Contains(route) && contents.Contains("ProxiFyre Service is running")) return;
+                        using (var file = File.Open(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                        using (var reader = new StreamReader(file, Encoding.UTF8))
+                        {
+                            string contents = reader.ReadToEnd();
+                            if (contents.Contains(route) && contents.Contains("SOCKS5 Local Router instance started successfully")) return;
+                        }
                     }
                     catch (IOException) { }
                 }
