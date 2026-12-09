@@ -27,31 +27,42 @@ namespace AIProxyTray
                 throw new InvalidOperationException("Gemini 需要 127.0.0.1 上的 Clash 混合端口。");
 
             string port = proxy.Port.ToString(CultureInfo.InvariantCulture);
-            var start = new ProcessStartInfo(Paths.ExePath, WorkerArgument + " " + port + " \"" + executable + "\"")
+            Directory.CreateDirectory(LogsDirectory);
+            string launchId = Guid.NewGuid().ToString("N");
+            string reply = ReplyPath(launchId);
+            var start = new ProcessStartInfo(Paths.ExePath, WorkerArgument + " " + launchId + " " + port + " \"" + executable + "\"")
             {
                 UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                StandardOutputEncoding = Encoding.UTF8
+                CreateNoWindow = true
             };
             using (Process worker = Process.Start(start))
             {
                 if (worker == null) throw new InvalidOperationException("无法创建 Gemini 转发进程。");
-                var response = worker.StandardOutput.ReadLineAsync();
-                if (!response.Wait(25000))
+                var timeout = Stopwatch.StartNew();
+                while (!File.Exists(reply))
                 {
-                    if (!worker.HasExited) worker.Kill();
-                    throw new TimeoutException("准备 Gemini 进程代理超时。");
+                    if (worker.HasExited && !File.Exists(reply))
+                        throw new InvalidOperationException("Gemini 转发进程已退出，退出码 " + worker.ExitCode + "。");
+                    if (timeout.ElapsedMilliseconds >= 25000)
+                    {
+                        if (!worker.HasExited) worker.Kill();
+                        throw new TimeoutException("准备 Gemini 进程代理超时。");
+                    }
+                    Thread.Sleep(100);
                 }
-                string value = response.Result;
+                string value = File.ReadAllText(reply, Encoding.UTF8);
+                File.Delete(reply);
                 int pid;
                 if (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out pid) && pid > 0) return pid;
-                throw new InvalidOperationException(string.IsNullOrWhiteSpace(value) ? "Gemini 转发进程已退出。" : value);
+                throw new InvalidOperationException(value);
             }
         }
 
-        public static int RunWorker(string portText, string executable)
+        public static int RunWorker(string launchId, string portText, string executable)
         {
+            Guid session;
+            if (!Guid.TryParseExact(launchId, "N", out session)) return 1;
+            string reply = ReplyPath(session.ToString("N"));
             bool accepted = false;
             try
             {
@@ -82,7 +93,7 @@ namespace AIProxyTray
                 VerifySocksPort(port);
 
                 Directory.CreateDirectory(LogsDirectory);
-                string log = Path.Combine(LogsDirectory, "forwarder-" + Guid.NewGuid().ToString("N") + ".log");
+                string log = Path.Combine(LogsDirectory, "forwarder-" + launchId + ".log");
                 var start = new ProcessStartInfo(enginePath, "--allow-not-admin")
                 {
                     UseShellExecute = false,
@@ -101,6 +112,7 @@ namespace AIProxyTray
                         throw error;
                     }
                     WaitForEngine(engine, portText, log);
+                    LogBus.Write("Gemini 转发就绪，正在启动原生客户端。", LogKind.Detail);
                     using (Process app = Process.Start(new ProcessStartInfo(executable)
                     {
                         UseShellExecute = false,
@@ -115,7 +127,7 @@ namespace AIProxyTray
                             throw new InvalidOperationException("Gemini 转发组件在启动期间退出。请查看组件日志。");
                         }
                         LogBus.Write("Gemini 进程转发已启动 · SOCKS5 127.0.0.1:" + portText, LogKind.Success);
-                        WriteReply(app.Id.ToString(CultureInfo.InvariantCulture));
+                        WriteReply(reply, app.Id.ToString(CultureInfo.InvariantCulture));
                         accepted = true;
                         while (!app.WaitForExit(1000))
                         {
@@ -133,15 +145,21 @@ namespace AIProxyTray
             catch (Exception ex)
             {
                 LogBus.Write("Gemini 进程代理：" + ex.GetBaseException().Message, LogKind.Warn);
-                if (!accepted) WriteReply(ex.GetBaseException().Message.Replace('\r', ' ').Replace('\n', ' '));
+                if (!accepted) WriteReply(reply, ex.GetBaseException().Message);
                 return 1;
             }
         }
 
-        private static void WriteReply(string value)
+        private static string ReplyPath(string launchId)
         {
-            using (var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)))
-                output.WriteLine(value);
+            return Path.Combine(LogsDirectory, launchId + ".result");
+        }
+
+        private static void WriteReply(string path, string value)
+        {
+            string temporary = path + ".tmp";
+            File.WriteAllText(temporary, value, new UTF8Encoding(false));
+            File.Move(temporary, path);
         }
 
         private static void VerifySocksPort(int port)

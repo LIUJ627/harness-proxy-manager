@@ -44,8 +44,8 @@ namespace AIProxyTray
 
         private static int RunCore(string[] args)
         {
-            if (args.Length == 3 && string.Equals(args[0], GeminiProcessProxy.WorkerArgument, StringComparison.Ordinal))
-                return GeminiProcessProxy.RunWorker(args[1], args[2]);
+            if (args.Length == 4 && string.Equals(args[0], GeminiProcessProxy.WorkerArgument, StringComparison.Ordinal))
+                return GeminiProcessProxy.RunWorker(args[1], args[2], args[3]);
 
             bool launchMode = false;
             bool enableMode = false;

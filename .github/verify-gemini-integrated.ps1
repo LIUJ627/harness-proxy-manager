@@ -107,7 +107,7 @@ $app = $null
 try {
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     $elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    "ELEVATED=$elevated USER_INTERACTIVE=$([Environment]::UserInteractive)" | Set-Content -LiteralPath $Result
+    "ELEVATED=$elevated USER_INTERACTIVE=$([Environment]::UserInteractive)" | Set-Content -LiteralPath $Result -Encoding UTF8
     if ($elevated -or ![Environment]::UserInteractive) { throw 'The fixture must run as an unelevated interactive user' }
     $settings = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
     if ($settings.ProxyEnable -eq 1 -or $settings.AutoConfigURL) { throw 'Unexpected Windows proxy in the test user profile' }
@@ -164,6 +164,13 @@ try {
     'CLEANUP=True' | Add-Content -LiteralPath $Result
 } catch {
     $_.Exception.Message | Add-Content -LiteralPath $Result
+    if ($data -and (Test-Path -LiteralPath (Join-Path $data 'crash.log'))) {
+        Get-Content -LiteralPath (Join-Path $data 'crash.log') -Encoding UTF8 -Tail 10 | Add-Content -LiteralPath $Result
+    }
+    if ($GeminiLog -and (Test-Path -LiteralPath $GeminiLog)) {
+        Get-Content -LiteralPath $GeminiLog -Tail 140 | Where-Object { $_ -match 'did-fail-load|did-finish-load|Loading Gemini shell|\[security\]' } |
+            Select-Object -Last 10 | Add-Content -LiteralPath $Result
+    }
     if ($data -and (Test-Path -LiteralPath (Join-Path $data 'GeminiProxyLogs'))) {
         Get-ChildItem -LiteralPath (Join-Path $data 'GeminiProxyLogs') -Filter '*.log' | Select-Object -Last 1 |
             ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 18 | Add-Content -LiteralPath $Result }
