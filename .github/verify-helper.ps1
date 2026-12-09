@@ -32,7 +32,7 @@ Publisher $gemini '\bCN=Google LLC(?:,|$)'
 
 Download 'https://github.com/wiresock/ndisapi/releases/download/v3.6.2/Windows.Packet.Filter.3.6.2.1.x64.msi' `
     $ndisSetup '9c388c0b7f189f7fa98720bae2caecf7d64f30910838b80b438ecf8956b8502c'
-Publisher $ndisSetup '(?i)NT KERNEL|WireSock'
+Publisher $ndisSetup '\bCN=The Anti-Cloud Corporation(?:,|$)'
 $msiLog = Join-Path $work 'packet-filter-setup.log'
 $installer = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') `
     -ArgumentList ('/i "{0}" /qn /norestart /l*v "{1}"' -f $ndisSetup, $msiLog) -PassThru
