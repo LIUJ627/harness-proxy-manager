@@ -44,6 +44,7 @@ namespace AIProxyTray
                     if (IsRunning() == true)
                         throw new InvalidOperationException("Gemini 已在运行。可从 Gemini 自己的托盘图标打开窗口。");
                     LogBus.Write("Gemini 启动程序：" + executable, LogKind.Detail);
+                    LogBus.Write("Gemini 启动网络为 Windows 当前网络 · " + SystemProxyHelper.ModeLabel(), LogKind.Detail);
                     // The signed Windows client rejects Chromium proxy switches.
                     var start = new ProcessStartInfo(executable)
                     {

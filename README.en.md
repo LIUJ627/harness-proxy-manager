@@ -28,8 +28,10 @@ Get-FileHash .\AIProxyTray-Windows.zip -Algorithm SHA256
 | App | Launch behavior | Connectivity check |
 | --- | --- | --- |
 | **ChatGPT** | Detects the Store or standalone installation. Passes `--proxy-server` to the desktop client and syncs the same address to native Codex's `.env`. Defaults to `127.0.0.1:7897` | HTTP CONNECT to `chatgpt.com:443` |
-| **Antigravity** | Detects `Antigravity.exe` or accepts a custom path. Passes a proxy argument and process-level proxy variables. Defaults to `127.0.0.1:7890` | Proxied HTTPS to `generativelanguage.googleapis.com`, with HTTP status and latency |
+| **Antigravity** | Detects `Antigravity.exe` or accepts a custom path. Passes a proxy argument and process-level proxy variables. Defaults to `127.0.0.1:7890` | Probes the `daily-cloudcode-pa.googleapis.com` conversation backend through the proxy. The card shows reachability and latency, and the log records the HTTP status |
 | **Gemini** | Detects the Gemini Windows app or accepts a custom executable path. Uses the current Windows network route | Proxied HTTPS to `gemini.google.com`, default test port `7890`. The configured address applies to the test |
+
+If Gemini for Windows reports that it is offline, enable System Proxy in Clash or use an existing TUN route. Quit Gemini from its own notification area menu and open it again from the launcher. The launch log records the current Windows system proxy status.
 
 The Codex configuration goes to `%USERPROFILE%\.codex\.env` or the `.env` in `CODEX_HOME` when configured. The launcher preserves existing entries and manages its own proxy block. Fully exit and relaunch a running ChatGPT instance to apply a different port. The launcher leaves Windows system proxy and user environment settings under your control. External sign-in browsers use their existing network settings.
 

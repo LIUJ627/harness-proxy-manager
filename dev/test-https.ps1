@@ -47,6 +47,8 @@ public static class HttpsProbeHost
         {
             object application = apps.GetField(appName).GetValue(null);
             var target = (Uri)application.GetType().GetField("ProbeUrl").GetValue(application);
+            if (!reproduceError && appName == "Antigravity" && target.Host != "daily-cloudcode-pa.googleapis.com")
+                throw new InvalidOperationException("The Antigravity probe must target its conversation backend");
             Test(probe, target, reproduceError);
         }
     }
@@ -78,6 +80,8 @@ public static class HttpsProbeHost
             string detail = (string)result.GetType().GetField("Detail").GetValue(result);
             if (legacy ? status != 0 || !detail.Contains("sslProtocolType") : status < 200 || status > 599)
                 throw new InvalidOperationException(target.Host + ": " + detail);
+            if (!legacy && !detail.EndsWith("HTTP " + status, StringComparison.Ordinal))
+                throw new InvalidOperationException("The HTTPS probe must report the HTTP status in its details");
             Console.WriteLine(legacy ? "Reproduced sslProtocolType error: " + target.Host :
                 "Verified proxy CONNECT, TLS, and HTTP " + status + ": " + target.Host);
         }

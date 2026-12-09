@@ -28,8 +28,10 @@ Get-FileHash .\AIProxyTray-Windows.zip -Algorithm SHA256
 | 应用 | 启动与代理 | 连通性测试 |
 | --- | --- | --- |
 | **ChatGPT** | 识别微软商店版和独立安装版。启动时为界面传入 `--proxy-server`，并把同一地址同步到本机 Codex 的 `.env`。默认 `127.0.0.1:7897` | HTTP CONNECT 到 `chatgpt.com:443` |
-| **Antigravity** | 自动查找或手动选择 `Antigravity.exe`。向启动的进程传入代理参数和环境变量。默认 `127.0.0.1:7890` | 经代理访问 `generativelanguage.googleapis.com`，显示 HTTP 状态与耗时 |
+| **Antigravity** | 自动查找或手动选择 `Antigravity.exe`。向启动的进程传入代理参数和环境变量。默认 `127.0.0.1:7890` | 经代理访问会话后端 `daily-cloudcode-pa.googleapis.com`，卡片显示连通状态与耗时，HTTP 状态码记录在日志 |
 | **Gemini** | 查找本机的 Gemini Windows 版，也可手动指定 `Gemini.exe`。程序沿用 Windows 当前网络 | 经卡片填写的代理访问 `gemini.google.com`，默认测试端口 `7890`。该地址仅用于测试 |
+
+如果 Gemini 桌面版显示离线，可在 Clash 开启「系统代理」，或使用已配置的 TUN 路由。随后从 Gemini 自己的托盘菜单完全退出，再从启动器打开。启动日志记录当前 Windows 系统代理状态。
 
 ChatGPT 的 Codex 配置默认写入 `%USERPROFILE%\.codex\.env`。设置了 `CODEX_HOME` 时使用对应目录。程序保留原有条目，更新自己的代理区块。若 ChatGPT 已运行，完全退出再从托盘或窗口启动即可应用新配置。Windows 系统代理和用户级环境变量由用户自行管理，外部登录浏览器使用其现有网络设置。
 

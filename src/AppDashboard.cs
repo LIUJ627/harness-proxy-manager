@@ -304,8 +304,10 @@ namespace AIProxyTray
                 else if (action == ProfileAction.Probe)
                 {
                     HttpsProbeResult result = await Task.Run(delegate { return HttpsProxyProbe.Test(proxy, card.Definition.ProbeUrl); });
-                    card.SetProbe(result.Reached, result.Reached ? "HTTPS " + result.HttpStatus : "HTTPS 失败", result.LatencyMs);
-                    card.Activity = result.Detail;
+                    card.SetProbe(result.Reached, result.Reached ? "HTTPS 可达" : "HTTPS 失败", result.LatencyMs);
+                    string activity = result.Reached ? card.Definition.ProbeUrl.Host + " HTTPS 可达" : result.Detail;
+                    if (card.Definition.UsesSystemRouting) activity += "\nGemini 启动使用 Windows 当前网络。";
+                    card.Activity = activity;
                     LogBus.Write(card.Name + " " + result.Detail, result.Reached ? LogKind.Success : LogKind.Warn);
                 }
                 else card.Activity = "配置已保存。";

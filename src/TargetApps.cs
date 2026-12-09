@@ -49,7 +49,7 @@ namespace AIProxyTray
             LaunchArgument = "--launch-antigravity", BrowseFilter = "Antigravity (Antigravity.exe)|Antigravity.exe",
             PathLabel = "程序路径（留空自动查找）",
             Icon = "M2,15 L9,2 L16,15 Z M5,11 H13 M8,15 L9,11 L10,15",
-            ProbeUrl = new Uri("https://generativelanguage.googleapis.com/"),
+            ProbeUrl = new Uri("https://daily-cloudcode-pa.googleapis.com/"),
             FindExecutable = AntigravityLauncher.FindExecutable, Launch = AntigravityLauncher.Launch,
             IsRunning = delegate { return ProcessInSession("Antigravity"); },
             LogsDirectory = delegate { return AntigravityLauncher.LogDirectory; }
