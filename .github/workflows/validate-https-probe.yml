@@ -1,0 +1,49 @@
+name: Verify the Windows HTTPS probe fix
+
+on:
+  push:
+    branches:
+      - build/ai-proxy-tray-v1.0.1
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Reproduce the invalid protocol error with the v1.0.0 release
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $previous = Join-Path $env:RUNNER_TEMP 'v1.0.0-windows.zip'
+          curl.exe -q --fail --silent --show-error --location --retry 3 "https://github.com/LIUJ627/harness-proxy-manager/releases/download/v1.0.0/AIProxyTray-Windows.zip" --output $previous
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download v1.0.0' }
+          if ((Get-FileHash -LiteralPath $previous).Hash -ne 'f635931a801c0b890f9cf35d8106175a472c4e0074a5b3ae923f5ad26f5995df') {
+              throw 'The v1.0.0 download does not match its release checksum'
+          }
+          $old = Join-Path $env:RUNNER_TEMP 'ai-proxy-tray-v100'
+          Expand-Archive -LiteralPath $previous -DestinationPath $old
+          .\dev\test-https.ps1 -Executable (Join-Path $old 'AIProxyTray.exe') -ExpectLegacyProtocolError
+      - name: Build the Windows hotfix
+        shell: powershell
+        run: .\build\build.ps1
+      - name: Verify both public HTTPS endpoints through the CONNECT proxy
+        shell: powershell
+        run: .\dev\test-https.ps1
+      - name: Verify upgrade and shortcut handling
+        shell: powershell
+        run: .\.github\verify-upgrade.ps1
+      - name: Verify local Codex proxy synchronization
+        shell: powershell
+        run: .\.github\verify-codex.ps1
+      - name: Verify Antigravity and Gemini launches and rejected tunnels
+        shell: powershell
+        run: .\.github\verify-desktop-apps.ps1
+      - name: Verify the WPF window and themes
+        shell: powershell
+        run: .\.github\verify-ui.ps1
