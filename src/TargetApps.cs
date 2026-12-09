@@ -226,8 +226,7 @@ namespace AIProxyTray
 
                         using (var tls = new SslStream(stream, true))
                         {
-                            // Use normal certificate validation without a second network check for revocation.
-                            WaitFor(tls.AuthenticateAsClientAsync(target.DnsSafeHost, null, SslProtocols.None, false), watch);
+                            Authenticate(tls, target.DnsSafeHost, watch);
                             Write(tls, "HEAD " + target.PathAndQuery + " HTTP/1.1\r\nHost: " + target.Host +
                                 "\r\nConnection: close\r\nUser-Agent: AIProxyTray\r\n\r\n", watch);
                             result.HttpStatus = ReadStatus(tls, watch);
@@ -242,6 +241,19 @@ namespace AIProxyTray
             }
             result.LatencyMs = (int)watch.ElapsedMilliseconds;
             return result;
+        }
+
+        private static void Authenticate(SslStream tls, string host, Stopwatch watch)
+        {
+            // Use normal certificate validation without a second network check for revocation.
+            try { WaitFor(tls.AuthenticateAsClientAsync(host, null, SslProtocols.None, false), watch); }
+            catch (Exception ex)
+            {
+                var protocolError = ex.GetBaseException() as ArgumentException;
+                if (protocolError == null || protocolError.ParamName != "sslProtocolType") throw;
+                // Older .NET compatibility settings reject None before starting the handshake.
+                WaitFor(tls.AuthenticateAsClientAsync(host, null, SslProtocols.Tls12, false), watch);
+            }
         }
 
         private static int Remaining(Stopwatch watch)

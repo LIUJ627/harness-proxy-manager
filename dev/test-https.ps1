@@ -1,6 +1,7 @@
 param(
     [string]$Executable = (Join-Path $PSScriptRoot '..\dist\AIProxyTray.exe'),
-    [switch]$ExpectLegacyProtocolError
+    [switch]$ExpectLegacyProtocolError,
+    [switch]$ForceLegacyTlsDefaults
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,15 +38,29 @@ public static class HttpsProbeHost
 {
     public static void Main(string[] args)
     {
+        bool reproduceError = args.Length == 2 && args[1] == "baseline";
+        if (args.Length == 2) ForceLegacyTlsDefaults();
         Assembly app = Assembly.LoadFrom(args[0]);
         var probe = app.GetType("AIProxyTray.HttpsProxyProbe", true).GetMethod("Test");
         var apps = app.GetType("AIProxyTray.TargetApps", true);
-        bool legacy = args.Length == 2;
         foreach (string appName in new[] { "Antigravity", "Gemini" })
         {
             object application = apps.GetField(appName).GetValue(null);
             var target = (Uri)application.GetType().GetField("ProbeUrl").GetValue(application);
-            Test(probe, target, legacy);
+            Test(probe, target, reproduceError);
+        }
+    }
+
+    private static void ForceLegacyTlsDefaults()
+    {
+        AppContext.SetSwitch("Switch.System.Net.DontEnableSystemDefaultTlsVersions", true);
+        var policy = typeof(ServicePointManager).GetProperty("DisableSystemDefaultTlsVersions", BindingFlags.NonPublic | BindingFlags.Static);
+        if (!(bool)policy.GetValue(null, null))
+        {
+            // The test runner may already override this default in its registry.
+            // Simulate the older behavior only in this throwaway test process.
+            typeof(ServicePointManager).GetField("s_disableSystemDefaultTlsVersions", BindingFlags.NonPublic | BindingFlags.Static)
+                .SetValue(null, true);
         }
     }
 
@@ -113,7 +128,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'The HTTPS test host did not compile' }
 
     $probeArgs = @($exePath)
-    if ($ExpectLegacyProtocolError) { $probeArgs += 'legacy' }
+    if ($ExpectLegacyProtocolError) { $probeArgs += 'baseline' }
+    elseif ($ForceLegacyTlsDefaults) { $probeArgs += 'compatibility' }
     & $hostExe @probeArgs
     if ($LASTEXITCODE -ne 0) { throw 'The HTTPS probe regression test failed' }
 } finally {
