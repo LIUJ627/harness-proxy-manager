@@ -1,0 +1,32 @@
+name: Validate the Gemini process proxy preview on Windows
+
+on:
+  push:
+    branches: [build/gemini-process-proxy-preview]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build AI Proxy Tray
+        shell: powershell
+        run: .\build\build.ps1
+      - name: Verify the HTTPS probes
+        shell: powershell
+        run: .\dev\test-https.ps1
+      - name: Verify local Codex proxy sync
+        shell: powershell
+        run: .\.github\verify-codex.ps1
+      - name: Verify Windows themes and card layout
+        shell: powershell
+        run: .\.github\verify-ui.ps1
+      - name: Prepare the signed driver and verify real Gemini traffic on port 7890
+        shell: powershell
+        run: .\.github\verify-gemini-integrated.ps1
