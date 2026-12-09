@@ -1,0 +1,24 @@
+name: Check Google Antigravity 2.39 Windows routing
+
+on:
+  push:
+    branches:
+      - test/antigravity-2.39-routing
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build AI Proxy Tray
+        shell: powershell
+        run: .\build\build.ps1
+      - name: Trace the signed Antigravity app through a loopback HTTP proxy
+        shell: powershell
+        run: .\.github\verify-antigravity-routing.ps1
