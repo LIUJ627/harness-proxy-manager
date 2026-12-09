@@ -1,0 +1,51 @@
+name: Validate AI Proxy Tray for Windows
+
+on:
+  push:
+    branches:
+      - build/ai-proxy-tray-v1
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build the Windows app
+        shell: powershell
+        run: .\build\build.ps1
+      - name: Verify the display name, configuration migration, and shortcut upgrade
+        shell: powershell
+        run: .\.github\verify-upgrade.ps1
+      - name: Verify local Codex proxy synchronization
+        shell: powershell
+        run: .\.github\verify-codex.ps1
+      - name: Verify Antigravity and Gemini
+        shell: powershell
+        run: .\.github\verify-desktop-apps.ps1
+      - name: Verify and render the dashboard
+        shell: powershell
+        run: .\.github\verify-ui.ps1
+      - name: Check the install script and collect README previews
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\build\install.ps1
+          $installDir = Join-Path $env:LOCALAPPDATA 'AIProxyTray'
+          if ((Get-FileHash -LiteralPath (Join-Path $installDir 'AIProxyTray.exe')).Hash -ne (Get-FileHash .\dist\AIProxyTray.exe).Hash) { throw 'Install did not copy the executable' }
+          if ((Get-FileHash -LiteralPath (Join-Path $installDir 'LICENSE')).Hash -ne (Get-FileHash .\LICENSE).Hash) { throw 'Install did not copy the original MIT license' }
+          $null = New-Item -ItemType Directory -Path .\dist\readme-previews
+          Copy-Item .\dist\previews\dashboard-light.png .\dist\readme-previews\theme-light.png
+          Copy-Item .\dist\previews\gemini-dark.png .\dist\readme-previews\theme-dark.png
+          Copy-Item .\dist\previews\system-dark.png .\dist\readme-previews\theme-system.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ai-proxy-tray-readme-previews
+          path: dist/readme-previews/*.png
+          if-no-files-found: error
+          retention-days: 7
