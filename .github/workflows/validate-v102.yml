@@ -24,12 +24,15 @@ jobs:
         run: |
           .\dev\test-https.ps1
           .\dev\test-https.ps1 -ForceLegacyTlsDefaults
-      - name: Verify independent launches, settings, and Codex proxy sync
+      - name: Verify upgrade and shortcut handling
         shell: powershell
-        run: |
-          .\.github\verify-upgrade.ps1
-          .\.github\verify-codex.ps1
-          .\.github\verify-desktop-apps.ps1
+        run: .\.github\verify-upgrade.ps1
+      - name: Verify local Codex proxy sync
+        shell: powershell
+        run: .\.github\verify-codex.ps1
+      - name: Verify independent Antigravity and Gemini launches
+        shell: powershell
+        run: .\.github\verify-desktop-apps.ps1
       - name: Verify Windows themes and layout
         shell: powershell
         run: .\.github\verify-ui.ps1

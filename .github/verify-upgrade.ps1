@@ -6,8 +6,8 @@ function Assert-Check([bool]$success, [string]$message) {
 
 $exe = Get-Item -LiteralPath .\dist\AIProxyTray.exe
 Assert-Check ($exe.VersionInfo.ProductName -eq 'AI Proxy Tray') 'Wrong Windows product name'
-Assert-Check ($exe.VersionInfo.FileVersion -eq '1.0.1.0') 'Wrong Windows file version'
-Assert-Check ($exe.VersionInfo.ProductVersion -eq '1.0.1') 'Wrong Windows product version'
+Assert-Check ($exe.VersionInfo.FileVersion -eq '1.0.2.0') 'Wrong Windows file version'
+Assert-Check ($exe.VersionInfo.ProductVersion -eq '1.0.2') 'Wrong Windows product version'
 Assert-Check ($exe.VersionInfo.LegalCopyright -match 'xztsummer') 'Original author missing'
 $baseData = [Environment]::GetFolderPath('LocalApplicationData')
 $legacyData = Join-Path $baseData 'ChatGPTProxyManager'
