@@ -1,4 +1,4 @@
-name: Validate the Gemini process proxy preview on Windows
+name: Publish the Gemini process proxy preview
 
 on:
   push:
@@ -7,6 +7,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ai-proxy-tray-gemini-preview
+  cancel-in-progress: false
+
+env:
+  TRAY_TAG: v1.1.0-preview.1
+  TRAY_VERSION: 1.1.0
+  TRAY_SOURCE: d4ec7ac82bcbdb27f4edb254c44a7f1bcf9cf2be
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -14,19 +23,85 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          ref: ${{ env.TRAY_SOURCE }}
           persist-credentials: false
-      - name: Build AI Proxy Tray
+      - name: Build and package the preview from its tested source commit
         shell: powershell
-        run: .\build\build.ps1
-      - name: Verify the HTTPS probes
-        shell: powershell
-        run: .\dev\test-https.ps1
-      - name: Verify local Codex proxy sync
-        shell: powershell
-        run: .\.github\verify-codex.ps1
-      - name: Verify Windows themes and card layout
-        shell: powershell
-        run: .\.github\verify-ui.ps1
-      - name: Prepare the signed driver and verify real Gemini traffic on port 7890
-        shell: powershell
-        run: .\.github\verify-gemini-integrated.ps1
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:TRAY_SOURCE) { throw 'Unexpected preview source' }
+          .\build\build.ps1
+          $exe = Get-Item -LiteralPath .\dist\AIProxyTray.exe
+          if ($exe.VersionInfo.ProductName -ne 'AI Proxy Tray' -or $exe.VersionInfo.ProductVersion -ne $env:TRAY_VERSION) {
+              throw 'Unexpected preview version metadata'
+          }
+          if ((git hash-object -- LICENSE).Trim() -ne 'bf265e8cf826bc2a0b9b4ab68618e816591899d4') { throw 'Upstream MIT license changed' }
+          $license = (Get-Item -LiteralPath .\LICENSE).FullName
+          $setup = (Get-Item -LiteralPath .\build\Prepare-GeminiProxy.ps1).FullName
+          $zip = Join-Path $exe.DirectoryName 'AIProxyTray-Windows.zip'
+          Compress-Archive -LiteralPath $exe.FullName, $license, $setup -DestinationPath $zip
+          $checkDir = Join-Path $env:RUNNER_TEMP 'preview-zip-check'
+          Expand-Archive -LiteralPath $zip -DestinationPath $checkDir
+          foreach ($file in @($exe.FullName, $license, $setup)) {
+              $extracted = Join-Path $checkDir ([IO.Path]::GetFileName($file))
+              if ((Get-FileHash -LiteralPath $extracted).Hash -ne (Get-FileHash -LiteralPath $file).Hash) { throw "ZIP component differs: $file" }
+          }
+          $line = (Get-FileHash -LiteralPath $zip).Hash.ToLowerInvariant() + "  AIProxyTray-Windows.zip`n"
+          [IO.File]::WriteAllText((Join-Path $exe.DirectoryName 'SHA256SUMS.txt'), $line, [Text.Encoding]::ASCII)
+          Write-Output $line
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gemini-proxy-preview-assets
+          path: |
+            dist/AIProxyTray-Windows.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Publish the preview assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'LIUJ627/harness-proxy-manager'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/feat/gemini-process-proxy" --jq .object.sha)" = "$TRAY_SOURCE"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name gemini-proxy-preview-assets --dir release-assets
+          (cd release-assets && sha256sum -c SHA256SUMS.txt)
+          if ! gh release view "$TRAY_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TRAY_TAG" --repo "$GITHUB_REPOSITORY" --target "$TRAY_SOURCE" --draft --prerelease \
+              --title 'AI Proxy Tray v1.1.0 Preview 1' --notes-file .github/preview-release-notes.md
+          fi
+          gh release view "$TRAY_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish,assets > metadata.json
+          jq -e --arg sha "$TRAY_SOURCE" '.isDraft and .isPrerelease and .targetCommitish == $sha' metadata.json >/dev/null
+          for asset in AIProxyTray-Windows.zip SHA256SUMS.txt; do
+            if ! jq -e --arg asset "$asset" 'any(.assets[]; .name == $asset)' metadata.json >/dev/null; then
+              gh release upload "$TRAY_TAG" --repo "$GITHUB_REPOSITORY" "release-assets/$asset"
+            fi
+            gh release download "$TRAY_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir uploaded
+            cmp "release-assets/$asset" "uploaded/$asset"
+          done
+          gh release edit "$TRAY_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TRAY_TAG" --jq .sha)" = "$TRAY_SOURCE"
+      - name: Verify the public preview downloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          public_assets="$(mktemp -d)"
+          for asset in AIProxyTray-Windows.zip SHA256SUMS.txt; do
+            curl -q --fail --silent --show-error --location --retry 6 --retry-all-errors --max-time 45 \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$TRAY_TAG/$asset" --output "$public_assets/$asset"
+            cmp "release-assets/$asset" "$public_assets/$asset"
+          done
+          (cd "$public_assets" && sha256sum -c SHA256SUMS.txt)
