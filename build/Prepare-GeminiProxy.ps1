@@ -44,6 +44,15 @@ function Write-RoutingProfile($directory) {
         })
     }
     [IO.File]::WriteAllText((Join-Path $directory 'app-config.json'), ($profile | ConvertTo-Json -Depth 5), $utf8)
+    @'
+<?xml version="1.0" encoding="utf-8"?>
+<nlog xmlns="http://www.nlog-project.org/schemas/NLog.xsd" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <targets>
+    <target name="file" xsi:type="File" fileName="${environment:variable=AIPROXYTRAY_GEMINI_ENGINE_LOG}" />
+  </targets>
+  <rules><logger name="*" minlevel="Info" writeTo="file" /></rules>
+</nlog>
+'@ | Set-Content -LiteralPath (Join-Path $directory 'NLog.config') -Encoding UTF8
     [IO.File]::WriteAllText((Join-Path $directory 'proxy-port.txt'), [string]$Port, $utf8)
 }
 
@@ -64,7 +73,7 @@ try {
         if (($existing.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
             $owner -notin @('S-1-5-32-544', 'S-1-5-18') -or
             !(Test-Path -LiteralPath (Join-Path $destination 'proxy-port.txt'))) { throw "Unrecognized existing folder: $destination" }
-        foreach ($name in @('app-config.json','proxy-port.txt')) {
+        foreach ($name in @('app-config.json','proxy-port.txt','NLog.config')) {
             if ((Get-Item -LiteralPath (Join-Path $destination $name) -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
                 throw "Unexpected reparse point in forwarder configuration: $name"
             }
@@ -122,15 +131,6 @@ try {
 
     $engineDir = $engine.DirectoryName
     Set-Acl -LiteralPath $engineDir -AclObject $acl
-    @'
-<?xml version="1.0" encoding="utf-8"?>
-<nlog xmlns="http://www.nlog-project.org/schemas/NLog.xsd" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-  <targets>
-    <target name="file" xsi:type="File" fileName="${specialfolder:folder=LocalApplicationData}/AIProxyTray/GeminiProxyLogs/forwarder-${processid}.log" />
-  </targets>
-  <rules><logger name="*" minlevel="Info" writeTo="file" /></rules>
-</nlog>
-'@ | Set-Content -LiteralPath (Join-Path $engineDir 'NLog.config') -Encoding UTF8
     [IO.Directory]::Move($engineDir, $destination)
     $installedHere = $true
     foreach ($protocol in @('TCP', 'UDP')) {
