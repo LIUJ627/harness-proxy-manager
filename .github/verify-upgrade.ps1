@@ -25,10 +25,13 @@ $managedLnk = $pathsType.GetProperty('DesktopManagedLnk').GetValue($null, $null)
 $startLnk = $pathsType.GetProperty('StartMenuManagedLnk').GetValue($null, $null)
 
 function Write-Shortcut([string]$link, [string]$target, [string]$arguments) {
-    $item = $shell.CreateShortcut($link)
+    $fixtureLink = Join-Path $testRoot 'seed.lnk'
+    $item = $shell.CreateShortcut($fixtureLink)
     $item.TargetPath = $target
     $item.Arguments = $arguments
     $item.Save()
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($link))
+    Copy-Item -LiteralPath $fixtureLink -Destination $link
 }
 
 function Invoke-Launcher([string]$argument) {
@@ -95,7 +98,9 @@ NO_PROXY=localhost,127.0.0.1,::1
 
     Invoke-Launcher '--enable'
     foreach ($link in @($desktopLnk, $managedLnk, $startLnk)) {
-        $item = $shell.CreateShortcut($link)
+        $fixtureLink = Join-Path $testRoot 'inspect.lnk'
+        Copy-Item -LiteralPath $link -Destination $fixtureLink -Force
+        $item = $shell.CreateShortcut($fixtureLink)
         Assert-Check ($item.TargetPath -eq $exe.FullName -and $item.Arguments -eq '--launch') 'Old shortcut target was not updated'
     }
     Invoke-Launcher '--restore'

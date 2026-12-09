@@ -474,58 +474,86 @@ namespace AIProxyTray
 
     internal static class ShellShortcut
     {
-        private static object NewShell()
+        // The Unicode Shell Link interface preserves paths on every Windows locale.
+        [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+        private class ShellLink { }
+
+        [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellLinkW
         {
-            Type t = Type.GetTypeFromProgID("WScript.Shell");
-            if (t == null) throw new InvalidOperationException("无法创建 WScript.Shell");
-            return Activator.CreateInstance(t);
+            void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int length, IntPtr findData, uint flags);
+            void GetIDList(out IntPtr list);
+            void SetIDList(IntPtr list);
+            void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder description, int length);
+            void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string description);
+            void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder directory, int length);
+            void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string directory);
+            void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder arguments, int length);
+            void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string arguments);
+            void GetHotkey(out short hotkey);
+            void SetHotkey(short hotkey);
+            void GetShowCmd(out int command);
+            void SetShowCmd(int command);
+            void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder iconPath, int length, out int index);
+            void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string iconPath, int index);
+            void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+            void Resolve(IntPtr window, uint flags);
+            void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
         }
 
         public static void Create(string lnkPath, string target, string arguments, string iconPath,
             string workDir, string description)
         {
-            object shell = NewShell();
+            string directory = Path.GetDirectoryName(lnkPath);
+            Directory.CreateDirectory(directory);
+            string temporaryPath = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".lnk");
+            var link = (IShellLinkW)new ShellLink();
             try
             {
-                object lnk = shell.GetType().InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null,
-                    shell, new object[] { lnkPath });
-                Type t = lnk.GetType();
-                t.InvokeMember("TargetPath", BindingFlags.SetProperty, null, lnk, new object[] { target });
-                t.InvokeMember("Arguments", BindingFlags.SetProperty, null, lnk, new object[] { arguments });
-                if (!string.IsNullOrEmpty(iconPath))
-                    t.InvokeMember("IconLocation", BindingFlags.SetProperty, null, lnk, new object[] { iconPath });
-                if (!string.IsNullOrEmpty(workDir))
-                    t.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, lnk, new object[] { workDir });
-                t.InvokeMember("Description", BindingFlags.SetProperty, null, lnk, new object[] { description });
-                t.InvokeMember("Save", BindingFlags.InvokeMethod, null, lnk, null);
-                Marshal.ReleaseComObject(lnk);
+                link.SetPath(target);
+                link.SetArguments(arguments);
+                if (!string.IsNullOrEmpty(iconPath)) link.SetIconLocation(iconPath, 0);
+                if (!string.IsNullOrEmpty(workDir)) link.SetWorkingDirectory(workDir);
+                link.SetDescription(description);
+                ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Save(temporaryPath, false);
+                if (File.Exists(lnkPath)) File.Replace(temporaryPath, lnkPath, null);
+                else File.Move(temporaryPath, lnkPath);
             }
             finally
             {
-                Marshal.ReleaseComObject(shell);
+                Marshal.ReleaseComObject(link);
+                if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
             }
+        }
+
+        private static bool TryRead(string lnkPath, out string target, out string arguments)
+        {
+            target = null;
+            arguments = null;
+            if (!File.Exists(lnkPath)) return false;
+            try
+            {
+                var link = (IShellLinkW)new ShellLink();
+                try
+                {
+                    ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(lnkPath, 0);
+                    var buffer = new StringBuilder(32768);
+                    link.GetPath(buffer, buffer.Capacity, IntPtr.Zero, 4); // SLGP_RAWPATH
+                    target = buffer.ToString();
+                    buffer.Clear();
+                    link.GetArguments(buffer, buffer.Capacity);
+                    arguments = buffer.ToString();
+                    return true;
+                }
+                finally { Marshal.ReleaseComObject(link); }
+            }
+            catch { return false; }
         }
 
         public static string Target(string lnkPath)
         {
-            try
-            {
-                if (!File.Exists(lnkPath)) return null;
-                object shell = NewShell();
-                try
-                {
-                    object lnk = shell.GetType().InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null,
-                        shell, new object[] { lnkPath });
-                    object tp = lnk.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, lnk, null);
-                    Marshal.ReleaseComObject(lnk);
-                    return tp as string;
-                }
-                finally
-                {
-                    Marshal.ReleaseComObject(shell);
-                }
-            }
-            catch { return null; }
+            string target, arguments;
+            return TryRead(lnkPath, out target, out arguments) ? target : null;
         }
 
         public static bool PointsTo(string lnkPath, string exePath)
@@ -540,32 +568,15 @@ namespace AIProxyTray
         /// </summary>
         public static bool PointsToOurLauncher(string lnkPath)
         {
-            string target = Target(lnkPath);
-            if (string.IsNullOrEmpty(target)) return false;
-            try
-            {
-                string name = Path.GetFileNameWithoutExtension(target);
-                if (!string.Equals(Path.GetExtension(target), ".exe", StringComparison.OrdinalIgnoreCase) ||
-                    (!string.Equals(name, AppConstants.ExecutableName, StringComparison.OrdinalIgnoreCase) &&
-                     !string.Equals(name, AppConstants.PreviousExecutableName, StringComparison.OrdinalIgnoreCase)))
-                    return false;
-                object shell = NewShell();
-                try
-                {
-                    object lnk = shell.GetType().InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null,
-                        shell, new object[] { lnkPath });
-                    object args = lnk.GetType().InvokeMember("Arguments", BindingFlags.GetProperty, null, lnk, null);
-                    Marshal.ReleaseComObject(lnk);
-                    string a = (args as string) ?? string.Empty;
-                    return a.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)
-                        .Any(argument => string.Equals(argument.Trim('"'), "--launch", StringComparison.OrdinalIgnoreCase));
-                }
-                finally
-                {
-                    Marshal.ReleaseComObject(shell);
-                }
-            }
-            catch { return false; }
+            string target, arguments;
+            if (!TryRead(lnkPath, out target, out arguments) || string.IsNullOrEmpty(target)) return false;
+            string name = Path.GetFileNameWithoutExtension(target);
+            if (!string.Equals(Path.GetExtension(target), ".exe", StringComparison.OrdinalIgnoreCase) ||
+                (!string.Equals(name, AppConstants.ExecutableName, StringComparison.OrdinalIgnoreCase) &&
+                 !string.Equals(name, AppConstants.PreviousExecutableName, StringComparison.OrdinalIgnoreCase)))
+                return false;
+            return arguments.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)
+                .Any(argument => string.Equals(argument.Trim('"'), "--launch", StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>判断是否为“指向打包应用的原始快捷方式”（这类快捷方式没有 TargetPath）</summary>
@@ -974,7 +985,6 @@ namespace AIProxyTray
                             // 之前由脚本方案处理的，沿用它的原始快捷方式备份
                             File.Copy(Paths.LegacyBackup, Paths.ShortcutBackup, true);
                         }
-                        File.Delete(Paths.DesktopAppLnk);
                     }
                     ShellShortcut.Create(Paths.DesktopAppLnk, Paths.ExePath, args, icon, Paths.DataDir,
                         "以本地代理 " + settings.Endpoint + " 启动 ChatGPT（无需系统代理/TUN）");
@@ -1017,13 +1027,11 @@ namespace AIProxyTray
                 {
                     if (File.Exists(Paths.ShortcutBackup))
                     {
-                        File.Delete(Paths.DesktopAppLnk);
                         File.Copy(Paths.ShortcutBackup, Paths.DesktopAppLnk, true);
                         LogBus.Write("已恢复桌面原始「ChatGPT」快捷方式", LogKind.Success);
                     }
                     else if (File.Exists(Paths.LegacyBackup))
                     {
-                        File.Delete(Paths.DesktopAppLnk);
                         File.Copy(Paths.LegacyBackup, Paths.DesktopAppLnk, true);
                         LogBus.Write("已恢复桌面原始「ChatGPT」快捷方式（旧方案备份）", LogKind.Success);
                     }
