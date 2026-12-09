@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Reproduce the invalid protocol error with the v1.0.0 release
+      - name: Reproduce the v1.0.0 error under legacy TLS compatibility
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -35,6 +35,9 @@ jobs:
       - name: Verify both public HTTPS endpoints through the CONNECT proxy
         shell: powershell
         run: .\dev\test-https.ps1
+      - name: Verify the HTTPS probe with legacy TLS defaults
+        shell: powershell
+        run: .\dev\test-https.ps1 -ForceLegacyTlsDefaults
       - name: Verify upgrade and shortcut handling
         shell: powershell
         run: .\.github\verify-upgrade.ps1
