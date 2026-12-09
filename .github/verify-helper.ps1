@@ -29,15 +29,6 @@ Publisher $geminiSetup '\bCN=Google LLC(?:,|$)'
 Download 'https://github.com/wiresock/ndisapi/releases/download/v3.6.2/Windows.Packet.Filter.3.6.2.1.x64.msi' `
     $ndisSetup '9c388c0b7f189f7fa98720bae2caecf7d64f30910838b80b438ecf8956b8502c'
 Publisher $ndisSetup '\bCN=The Anti-Cloud Corporation(?:,|$)'
-$msiLog = Join-Path $work 'packet-filter-setup.log'
-$installer = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') `
-    -ArgumentList ('/i "{0}" /qn /norestart /l*v "{1}"' -f $ndisSetup, $msiLog) -PassThru
-if (!$installer.WaitForExit(90000) -or $installer.ExitCode -ne 0) {
-    Get-Content -LiteralPath $msiLog -Tail 35
-    throw "Windows Packet Filter MSI failed or needs a restart: $($installer.ExitCode)"
-}
-Write-Host "Driver version: $((Get-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\drivers\ndisrd.sys')).VersionInfo.FileVersion)"
-
 Download 'https://github.com/wiresock/proxifyre/releases/download/v2.9.0/ProxiFyre-v2.9.0-x64.zip' `
     $package '8cec4cfc8517ea6439ccd6a15fa7b16ed6a67821feb4dbb3ab13f69eb5c86336'
 Expand-Archive -LiteralPath $package -DestinationPath (Join-Path $testFiles 'payload')
@@ -50,6 +41,27 @@ Download 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-
     $archive 'f6b855de8722781caea62686f0301f89625fc558d48c1103ffdd98dad7f7f488'
 Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $work 'mihomo')
 $core = Get-ChildItem -LiteralPath (Join-Path $work 'mihomo') -Recurse -File -Filter 'mihomo*.exe' | Select-Object -First 1
+
+$msiLog = Join-Path $work 'packet-filter-setup.log'
+$installer = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') `
+    -ArgumentList ('/i "{0}" /qn /norestart /l*v "{1}"' -f $ndisSetup, $msiLog) -PassThru
+if (!$installer.WaitForExit(90000) -or $installer.ExitCode -ne 0) {
+    Get-Content -LiteralPath $msiLog -Tail 35
+    throw "Windows Packet Filter MSI failed or needs a restart: $($installer.ExitCode)"
+}
+Write-Host "Driver version: $((Get-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\drivers\ndisrd.sys')).VersionInfo.FileVersion)"
+$limit = (Get-Date).AddSeconds(45)
+do {
+    $status = curl.exe -q -sI --noproxy '*' --connect-timeout 3 --max-time 6 -o NUL -w '%{http_code}' 'https://gemini.google.com/'
+    if ($status -ne '000' -and $LASTEXITCODE -eq 0) { break }
+    Start-Sleep -Seconds 1
+} while ((Get-Date) -lt $limit)
+if (!$status -or $status -eq '000') {
+    Get-NetAdapter | Select-Object Name, Status, InterfaceDescription
+    throw 'The runner did not regain ordinary DNS and HTTPS access after the driver install'
+}
+Write-Host "Baseline HTTPS after driver installation: $status"
+
 $coreConfig = Join-Path $work 'config.yaml'
 @'
 mixed-port: 7890
