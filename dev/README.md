@@ -16,10 +16,10 @@
 
 ```powershell
 # 抓当前浅色主题的窗口内容
-powershell -ExecutionPolicy Bypass -File dev\capture.ps1 -ProcessName ChatGPTProxyManager -OutPath dev\shot.png
+powershell -ExecutionPolicy Bypass -File dev\capture.ps1 -ProcessName AIProxyTray -OutPath dev\shot.png
 
 # 截取屏幕上显示的窗口，并临时置顶避免被遮挡
-powershell -ExecutionPolicy Bypass -File dev\capture.ps1 -ProcessName ChatGPTProxyManager -OutPath dev\shot-screen.png -Screen -TopMost
+powershell -ExecutionPolicy Bypass -File dev\capture.ps1 -ProcessName AIProxyTray -OutPath dev\shot-screen.png -Screen -TopMost
 ```
 
 > 使用 `-Screen` 检查实机渲染和 DWM 圆角等合成效果。

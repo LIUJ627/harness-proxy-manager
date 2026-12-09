@@ -13,7 +13,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
-namespace ChatGPTProxyManager
+namespace AIProxyTray
 {
     public sealed class TargetCard : INotifyPropertyChanged
     {

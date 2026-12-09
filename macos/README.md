@@ -2,8 +2,7 @@
 
 **让 ChatGPT 桌面版（macOS）走本地代理启动 —— 无需系统代理，也无需 TUN 虚拟网卡。**
 
-与仓库内 [Windows 版](../README.md)（C# / WPF）痛点一致、界面风格一致，实现原理按 macOS 重新研究。
-SwiftUI 原生应用，零第三方依赖，`swift build` 即可编译。
+这里保留上游的 macOS ChatGPT 启动器。它使用 SwiftUI，`swift build` 即可编译。[AI Proxy Tray 正式版](../README.md)提供 Windows 下载。
 
 ![浅色主题](../docs/macos-theme-light.png)
 

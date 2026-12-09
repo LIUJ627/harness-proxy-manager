@@ -1,4 +1,4 @@
-﻿// ChatGPT 代理助手 - 主窗口（加载 XAML、绑定事件、驱动检测与操作）
+﻿// AI Proxy Tray - 主窗口（加载 XAML、绑定事件、驱动检测与操作）
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -20,7 +20,7 @@ using System.Windows.Shapes;
 using System.Reflection;
 using Forms = System.Windows.Forms;
 
-namespace ChatGPTProxyManager
+namespace AIProxyTray
 {
     internal enum HeroState { Idle, Ok, Warn, Error }
 

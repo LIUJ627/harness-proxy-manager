@@ -1,4 +1,4 @@
-﻿// ChatGPT 代理助手 - 核心逻辑（检测 / 开启 / 还原 / 代理测试 / 启动）
+﻿// AI Proxy Tray - 核心逻辑（检测 / 开启 / 还原 / 代理测试 / 启动）
 // 目标框架：.NET Framework 4.8（Windows 10/11 自带），C# 5 语法
 using System;
 using System.Collections.Generic;
@@ -15,12 +15,14 @@ using System.Threading.Tasks;
 using System.Windows.Media;
 using Microsoft.Win32;
 
-namespace ChatGPTProxyManager
+namespace AIProxyTray
 {
     internal static class AppConstants
     {
-        public const string ProductName = "Harness Proxy Manager";
-        public const string Version = "1.2";
+        public const string ProductName = "AI Proxy Tray";
+        public const string ExecutableName = "AIProxyTray";
+        public const string PreviousExecutableName = "ChatGPTProxyManager";
+        public const string Version = "1.0.0";
         public const string ManagedShortcutName = "ChatGPT（本地代理）.lnk";
         public const string AppShortcutName = "ChatGPT.lnk";
         public const string PackagePrefix = "OpenAI.Codex_";
@@ -35,7 +37,7 @@ namespace ChatGPTProxyManager
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "ChatGPTProxyManager");
+                    AppConstants.ExecutableName);
             }
         }
         public static string LogFile { get { return Path.Combine(DataDir, "manager.log"); } }
@@ -64,6 +66,35 @@ namespace ChatGPTProxyManager
         public static string DesktopAppLnk { get { return Path.Combine(Desktop, AppConstants.AppShortcutName); } }
         public static string DesktopManagedLnk { get { return Path.Combine(Desktop, AppConstants.ManagedShortcutName); } }
         public static string StartMenuManagedLnk { get { return Path.Combine(StartMenu, AppConstants.ManagedShortcutName); } }
+
+        public static void ImportPreviousSettings()
+        {
+            string previousDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                AppConstants.PreviousExecutableName);
+            var files = new List<string> { "settings.ini", Path.Combine("original-shortcut", AppConstants.AppShortcutName) };
+            files.AddRange(TargetApps.All.Select(target => target.ProfileFile).Where(name => !string.IsNullOrEmpty(name)));
+            foreach (string file in files)
+            {
+                string source = Path.Combine(previousDir, file);
+                string destination = Path.Combine(DataDir, file);
+                if (!File.Exists(source) || File.Exists(destination)) continue;
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                    File.Copy(source, destination, false);
+                }
+                catch (IOException ex)
+                {
+                    if (!File.Exists(destination))
+                        LogBus.Write("读取旧版配置失败：" + ex.Message, LogKind.Warn);
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    LogBus.Write("读取旧版配置失败：" + ex.Message, LogKind.Warn);
+                }
+            }
+        }
     }
 
     // 注意：WPF 数据绑定只认属性，不认公开字段
@@ -170,7 +201,7 @@ namespace ChatGPTProxyManager
             {
                 Directory.CreateDirectory(Paths.DataDir);
                 var sb = new StringBuilder();
-                sb.AppendLine("# ChatGPT 代理助手设置");
+                sb.AppendLine("# " + AppConstants.ProductName);
                 sb.AppendLine("proxyHost=" + ProxyHost);
                 sb.AppendLine("proxyPort=" + ProxyPort.ToString());
                 sb.AppendLine("optTakeOverShortcut=" + (OptTakeOverShortcut ? "1" : "0"));
@@ -505,8 +536,7 @@ namespace ChatGPTProxyManager
         }
 
         /// <summary>
-        /// 判断 lnk 是否指向本程序族启动器（同文件名 ChatGPTProxyManager.exe + --launch 参数）。
-        /// 不要求路径等于当前进程的 exe —— 用户可能用旧位置的程序开启、再用新位置的程序还原。
+        /// 识别新旧版启动器创建的 ChatGPT 快捷方式。
         /// </summary>
         public static bool PointsToOurLauncher(string lnkPath)
         {
@@ -514,8 +544,11 @@ namespace ChatGPTProxyManager
             if (string.IsNullOrEmpty(target)) return false;
             try
             {
-                string name = Path.GetFileName(target);
-                if (!string.Equals(name, "ChatGPTProxyManager.exe", StringComparison.OrdinalIgnoreCase)) return false;
+                string name = Path.GetFileNameWithoutExtension(target);
+                if (!string.Equals(Path.GetExtension(target), ".exe", StringComparison.OrdinalIgnoreCase) ||
+                    (!string.Equals(name, AppConstants.ExecutableName, StringComparison.OrdinalIgnoreCase) &&
+                     !string.Equals(name, AppConstants.PreviousExecutableName, StringComparison.OrdinalIgnoreCase)))
+                    return false;
                 object shell = NewShell();
                 try
                 {
@@ -524,7 +557,8 @@ namespace ChatGPTProxyManager
                     object args = lnk.GetType().InvokeMember("Arguments", BindingFlags.GetProperty, null, lnk, null);
                     Marshal.ReleaseComObject(lnk);
                     string a = (args as string) ?? string.Empty;
-                    return a.IndexOf("--launch", StringComparison.OrdinalIgnoreCase) >= 0;
+                    return a.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Any(argument => string.Equals(argument.Trim('"'), "--launch", StringComparison.OrdinalIgnoreCase));
                 }
                 finally
                 {
@@ -927,7 +961,9 @@ namespace ChatGPTProxyManager
                     if (File.Exists(Paths.DesktopAppLnk) && !ShellShortcut.PointsTo(Paths.DesktopAppLnk, Paths.ExePath))
                     {
                         Directory.CreateDirectory(Paths.BackupDir);
-                        bool needBackup = ShellShortcut.IsPackagedAppShortcut(Paths.DesktopAppLnk);
+                        bool needBackup = ShellShortcut.IsPackagedAppShortcut(Paths.DesktopAppLnk) ||
+                            (!ShellShortcut.PointsToOurLauncher(Paths.DesktopAppLnk) &&
+                             !File.Exists(Paths.ShortcutBackup) && !File.Exists(Paths.LegacyBackup));
                         if (needBackup)
                         {
                             File.Copy(Paths.DesktopAppLnk, Paths.ShortcutBackup, true);

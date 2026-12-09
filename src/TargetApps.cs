@@ -8,7 +8,7 @@ using System.Security.Authentication;
 using System.Text;
 using System.Threading.Tasks;
 
-namespace ChatGPTProxyManager
+namespace AIProxyTray
 {
     internal sealed class TargetDefinition
     {
@@ -229,7 +229,7 @@ namespace ChatGPTProxyManager
                             // Use normal certificate validation without a second network check for revocation.
                             WaitFor(tls.AuthenticateAsClientAsync(target.DnsSafeHost, null, SslProtocols.None, false), watch);
                             Write(tls, "HEAD " + target.PathAndQuery + " HTTP/1.1\r\nHost: " + target.Host +
-                                "\r\nConnection: close\r\nUser-Agent: HarnessProxyManager\r\n\r\n", watch);
+                                "\r\nConnection: close\r\nUser-Agent: AIProxyTray\r\n\r\n", watch);
                             result.HttpStatus = ReadStatus(tls, watch);
                             result.Detail = target.Host + " HTTPS 可达 · HTTP " + result.HttpStatus;
                         }

@@ -2,7 +2,7 @@
 using System.Diagnostics;
 using System.IO;
 
-namespace ChatGPTProxyManager
+namespace AIProxyTray
 {
     internal static class AntigravityLauncher
     {

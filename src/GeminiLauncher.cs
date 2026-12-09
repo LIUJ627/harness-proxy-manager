@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading;
 
-namespace ChatGPTProxyManager
+namespace AIProxyTray
 {
     internal static class GeminiLauncher
     {
@@ -31,6 +31,7 @@ namespace ChatGPTProxyManager
             if (executable.Length == 0)
                 throw new InvalidOperationException("未检测到 Gemini Windows 版。请安装 Gemini，或在配置中选择 Gemini.exe。");
 
+            // Coordinate launch attempts across the old and new launcher names.
             using (var gate = new Mutex(false, @"Local\HarnessProxyManager.GeminiLaunch"))
             {
                 try

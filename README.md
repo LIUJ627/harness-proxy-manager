@@ -1,289 +1,61 @@
-﻿# Harness Proxy Manager
+# AI Proxy Tray
 
-**中文** | [English](README.en.md)
+**简体中文** · [English](README.en.md)
 
-**在同一个 Windows 窗口管理 ChatGPT、Antigravity 和 Gemini 的代理设置与启动。**
+在 Windows 上从同一个窗口或系统托盘启动 **ChatGPT、Antigravity 和 Gemini**。ChatGPT 和 Antigravity 可以使用本地 HTTP 或混合代理端口，Gemini 沿用 Windows 当前网络。
 
-Windows 版使用 C# / WPF，并生成单个可执行文件。macOS 目录包含面向 ChatGPT 的原有 SwiftUI 应用。
+[![Release](https://img.shields.io/github/v/release/LIUJ627/harness-proxy-manager?label=Windows%20Release&style=flat-square&color=4f8cff)](https://github.com/LIUJ627/harness-proxy-manager/releases/latest)
+[![License](https://img.shields.io/badge/license-MIT-3ddc97?style=flat-square)](LICENSE)
 
-[![Release](https://img.shields.io/github/v/release/xztsummer/chatgpt-proxy-manager?label=下载&style=flat-square&color=4f8cff)](../../releases/latest)
-[![Platform](https://img.shields.io/badge/平台-Windows%2010%20%2F%2011%20·%20macOS%2013%2B-4f8cff?style=flat-square)](#系统要求)
-[![.NET](https://img.shields.io/badge/Windows-系统自带%20.NET%20Framework%204.8-8b5cf6?style=flat-square)](#系统要求)
-[![SwiftUI](https://img.shields.io/badge/macOS-SwiftUI%20·%20零依赖-8b5cf6?style=flat-square)](#macos-版)
-[![License](https://img.shields.io/badge/许可-MIT-3ddc97?style=flat-square)](LICENSE)
+[下载 Windows ZIP](https://github.com/LIUJ627/harness-proxy-manager/releases/latest/download/AIProxyTray-Windows.zip) · [SHA256 校验文件](https://github.com/LIUJ627/harness-proxy-manager/releases/latest/download/SHA256SUMS.txt) · [发布记录](https://github.com/LIUJ627/harness-proxy-manager/releases)
 
-<img src="docs/theme-light.png" alt="Harness Proxy Manager 三应用仪表板" width="900">
+![AI Proxy Tray 浅色仪表板](docs/theme-light.png)
 
----
+## 开始使用
 
-## 痛点
+1. 在 Windows 10 或 11（x64）上解压 ZIP，运行 `AIProxyTray.exe`。程序使用 .NET Framework 4.8。
+2. 在「配置」中填入已运行的 Clash Verge、mihomo 或其他代理客户端的 HTTP／混合端口，例如 `127.0.0.1:7890`。
+3. 使用「测试连通性」检查所选端口，然后从应用卡片启动对应程序。点击右上角 **×** 后，右键托盘图标也能启动三个应用。
 
-在国内网络环境下，ChatGPT 桌面版**必须能连上 `chatgpt.com` 才能正常启动**，否则界面会一直停在启动画面转圈。于是每次用它之前，都得先做一件事：
-
-- 打开 Clash Verge 之类的客户端，**打开「系统代理」** —— 但这是全局设置，公司内网、VPN、其它软件的流量会一起被带走，经常造成"别的软件连不上"；
-- 或者打开 **TUN 模式** —— 需要管理员权限、安装虚拟网卡，还常与 VPN、Docker、Hyper-V 的虚拟网络打架；
-- 而且这两个开关**用完就忘**：忘了开，ChatGPT 打不开；忘了关，其它软件出问题。
-
-一句话：**为了一个应用，把整个系统的网络都改了。**
-
-## 为什么不能"只给它设个环境变量"
-
-ChatGPT 桌面版是 MSIX 打包应用（包名 `OpenAI.Codex`），内部同时存在**两套网络栈**：
-
-| 组件 | 走什么网络 | 认什么代理配置 |
-| --- | --- | --- |
-| Chromium / Electron 外壳（界面） | Chromium 网络栈 | **只认系统代理或启动参数 `--proxy-server`**，不认 `HTTP_PROXY` 环境变量 |
-| Rust / Node 组件（模型与会话请求） | 各自的 HTTP 客户端 | 认 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量 |
-
-实测结论：只设环境变量时，Rust 侧能成功取到模型列表，但**界面依然卡在启动画面**——因为 Chromium 那半套还在直连外网。
-
-而 MSIX 打包应用的快捷方式**不允许附加启动参数**。这就是"必须去开系统代理 / TUN"的根本原因。
-
-## 解决思路
-
-1. **给桌面界面传代理参数。** 打包版通过 `IApplicationActivationManager::ActivateApplication` 接收 `--proxy-server`，独立版通过进程启动参数接收同一地址。
-2. **启动前同步本机 Codex。** 管理器将选中的地址写入 `%USERPROFILE%\.codex\.env` 的专用区块。若设置了现有的 `CODEX_HOME`，则用该目录中的 `.env`。Codex 启动时读取自己的代理设置。
-3. **通过快捷方式重复使用配置。** 一键开启可以创建或接管 Windows 快捷方式。窗口、托盘和 `--launch` 都使用同一个启动流程。
-
-### 与其它方案对比
-
-| 方案 | 影响范围 | 需要管理员 | 需要驱动/服务 | 日常成本 |
-| --- | --- | --- | --- | --- |
-| 系统代理 | **全局**（所有软件） | 否 | 否 | 每次手动开关 |
-| TUN 模式 | **全局**（网络层） | 是 | 是（虚拟网卡） | 每次手动开关，易与 VPN/虚拟机冲突 |
-| Proxifier 等进程代理 | 指定进程 | 是 | 是（网络过滤驱动） | 需维护规则 |
-| **本工具** | **指定应用** | 否 | 否 | 配置一次，之后正常双击快捷方式 |
-
-## 特性
-
-| 特性 | 说明 |
-| --- | --- |
-| 🚀 **一键开启** | 创建「ChatGPT（本地代理）」快捷方式，可选接管桌面原快捷方式并立即启动 ChatGPT |
-| ♻️ **一键还原** | 撤销管理器同步的 Codex 代理区块，删除管理器创建的快捷方式并恢复原始快捷方式 |
-| 🔍 **环境检测** | 7 项实时探测：ChatGPT 版本与安装方式、代理端口被哪个进程监听、系统代理、TUN、Codex `.env`、快捷方式、应用运行状态 |
-| 🌐 **代理地址可改 + 真实连通性测试** | 主机/端口可编辑并记忆；「测试连通性」不是简单探测端口，而是用 HTTP `CONNECT` 真实打通道 `chatgpt.com:443` |
-| 🎨 **三档主题** | 浅色（默认）/ 深色 / 跟随系统；选择会被记住，跟随系统时能在系统切换深浅色时即时跟随 |
-| 🖥️ **应用仪表板** | ChatGPT、Antigravity 和 Gemini 并列显示，可分别启动和配置。支持自绘标题栏、浅色、深色和跟随系统主题 |
-| 📜 **运行日志** | 每一步操作都有记录，可一键复制，保留历史（`manager.log`），排查问题不用猜 |
-| ⌨️ **命令行开关** | `--launch` / `--enable` / `--restore` / `--test` / `--detect`，方便脚本化或在其它工具里调用 |
-| 🪶 **零依赖单文件** | 约 510 KB，用 Windows 自带的 csc 编译，运行时使用系统内置的 .NET Framework 4.8 |
-| 🔄 **不怕应用升级** | 动态解析 MSIX 包标识与安装路径，ChatGPT 从商店更新后无需任何调整 |
-
-## 截图
-
-**浅色主题 · ChatGPT 配置**
-
-![浅色主题](docs/theme-light.png)
-
-**深色主题 · Gemini 配置**
-
-![深色主题](docs/theme-dark.png)
-
-**跟随系统**
-
-![跟随系统](docs/theme-system.png)
-
-## 快速开始
-
-1. 到 [Releases](../../releases/latest) 下载 `ChatGPTProxyManager.exe`（单文件，免安装）；
-2. 双击运行，确认代理地址（默认 `127.0.0.1:7897`，Clash Verge / mihomo 的常用混合端口），
-   点「**测试连通性**」确认显示"可用"；
-3. 点「**一键开启**」。桌面会出现「ChatGPT（本地代理）」，原有的「ChatGPT」快捷方式也会指向本程序
-   （原快捷方式自动备份）；
-4. 以后直接双击桌面的 **ChatGPT** 即可，**不需要开系统代理或 TUN**。
-
-> 首次运行 Windows SmartScreen 可能提示"未知发布者"（本程序未做代码签名）：
-> 点「更多信息」→「仍要运行」即可；介意的话可以按下方说明自行从源码构建。
-
-### 应用仪表板与托盘（Windows）
-
-顶部显示当前应用的代理监听地址、外部代理客户端的端口状态和 Windows 系统代理状态。三张应用卡分别显示运行状态、最近一次测试结果和延迟。直接点「启动」或选「配置」查看各自的设置。
-
-| 应用 | 代理与启动 | 探活 |
-| --- | --- | --- |
-| ChatGPT | 支持 MSIX / EXE 启动，启动时同步本机 Codex `.env`，默认 `127.0.0.1:7897` | HTTP CONNECT 到 `chatgpt.com:443` |
-| Antigravity | 自动找程序或手动选择 `Antigravity.exe`，通过启动参数与子进程环境传入代理，默认 `127.0.0.1:7890` | 通过代理访问 `https://generativelanguage.googleapis.com/` |
-| Gemini | 自动查找 Gemini Windows 版，也可手动选择 `Gemini.exe`。启动沿用当前系统网络 | 通过配置的 HTTP 代理访问 `https://gemini.google.com/`，默认探测地址为 `127.0.0.1:7890` |
-
-ChatGPT 的代理区块会保留 `.env` 原有内容，并为本机回环地址补充绕过项。「一键还原」移除管理器的区块。运行中的 ChatGPT 会话继续使用启动时读取的配置，换端口后在会话空闲时完全退出再启动即可应用。
-
-Windows 版保留系统代理和用户级环境变量的现有值。较早版本写入的值也由用户自行管理。ChatGPT 若打开外部浏览器登录，浏览器沿用自己的联网配置。
-
-Gemini 路径留空时，管理器会通过 Windows 应用注册、安装记录、开始菜单快捷方式和常见安装位置查找程序。对于带版本子目录的安装，管理器会找到其中实际运行的 `Gemini.exe`。Gemini Windows 版拒绝 `--proxy-server` 参数，因此直接使用正常的启动方式。联网沿用 Windows 已配置的系统代理或当前网络路由，卡片上的代理地址用于 HTTPS 测试。旧版本保存的 Edge 或 Chrome 路径会恢复到自动检测。
-
-HTTPS 延迟包含隧道、TLS 和目标站点返回响应的时间，HTTP 状态码会同时显示。
-
-右上角 **×** 将管理器隐藏到托盘。右键托盘可以启动三个应用并查看运行状态。双击恢复主窗口。
-
-### 系统要求
-
-- Windows 10 19041+ 或 Windows 11（x64）
-- .NET Framework 4.8 —— Windows 10 1903 之后与 Windows 11 **系统自带**，无需另外安装
-- 一个正在运行的本地代理客户端（Clash Verge / mihomo / sing-box / v2rayN 等，占一个本地 HTTP 混合端口即可）
-- 按需安装 ChatGPT 桌面版、Antigravity 或 Gemini Windows 版。
-
-### 卸载 / 还原
-
-先在程序里点「**一键还原**」（移除管理器同步的 Codex 代理区块、删掉创建的快捷方式、恢复原始快捷方式），
-然后删除 `%LOCALAPPDATA%\ChatGPTProxyManager` 目录即可。本程序不写注册表服务、不装驱动，也不改动你的代理客户端配置。
-
-## macOS 版
-
-macOS 版是 **SwiftUI 原生应用**，界面与功能与 Windows 版一致：一键开启 / 还原、7 项环境检测、
-真实连通性测试、代理地址可改、三档主题、运行日志、命令行开关。详细说明见 [`macos/README.md`](macos/README.md)。
-
-<img src="docs/macos-theme-light.png" alt="macOS 浅色主题" width="900">
-
-**实现原理（按 macOS 重新研究，与 Windows 不同）**：mac 版 ChatGPT（bundle id `com.openai.codex`）
-与 Windows 版同源，**内核同样是 Chromium**。而 macOS 的 `open` 命令原生支持透传启动参数与环境变量，
-所以不需要 COM 激活，也不需要写注册表：
-
-```bash
-# Chromium 外壳的全部流量走本地代理
-open /Applications/ChatGPT.app --args --proxy-server=http://127.0.0.1:7897
-
-# 可选：注入环境变量，覆盖应用内非浏览器组件
-open /Applications/ChatGPT.app --env HTTPS_PROXY=http://127.0.0.1:7897 --args --proxy-server=http://127.0.0.1:7897
-```
-
-不修改系统代理、不创建 TUN 网卡；可选创建「ChatGPT（代理）」启动器到「应用程序」（复用 ChatGPT
-官方图标），双击即得以代理方式启动，原应用零改动，一键还原即清空。
-
-### 快速开始（macOS）
-
-1. 到 [Releases](../../releases/latest) 下载 `ChatGPT-Proxy-Helper-macos-arm64.zip`，解压得到
-   「ChatGPT 代理助手.app」，拖入「应用程序」；
-2. 首次打开若提示"无法验证开发者"（本程序未做代码签名与公证），在终端执行
-   `xattr -cr "/Applications/ChatGPT 代理助手.app"` 后再打开；
-3. 确认代理地址（首次运行自动探测常见端口），点「**测试连通性**」，通过后点「**一键开启**」。
-
-### 系统要求（macOS）
-
-- macOS 13+，**Apple Silicon**（发布包为 arm64 构建；Intel 芯片可在 `macos/` 下从源码构建）
-- 已安装 ChatGPT 桌面版（`/Applications/ChatGPT.app`）
-- 一个正在运行的本地代理客户端（HTTP 或 SOCKS5 混合端口）
-
-**已知限制**：ChatGPT 的「检查更新」由应用内置的 Sparkle 框架走系统网络，既不认 `--proxy-server`
-也不认环境变量 —— 需要更新 ChatGPT 时请临时开启系统代理，更新完成后再关闭（助手界面的
-「工具边界」提示会说明）。
-
-### 卸载 / 还原（macOS）
-
-先在程序里点「**一键还原**」（移除启动器与启动配置），然后删除「应用程序」里的
-「ChatGPT（代理）.app」与 `~/Library/Application Support/ChatGPTProxyHelper/` 目录即可。
-不写系统配置、不装任何东西。
-
-## 常见问题
-
-**Q：必须用 Clash Verge 吗？**
-不必须。任何在本机监听 HTTP 混合端口的代理都能用，在界面上改「代理地址」即可（例如 `127.0.0.1:7890`）。
-
-**Q：任务栏上固定的 ChatGPT 图标还是打不开？**
-任务栏固定项指向的是原应用本身（Windows 不允许程序改写它），建议取消固定后，改为固定
-「ChatGPT（本地代理）」这个快捷方式。
-
-**Q：ChatGPT 从商店更新后要重新配置吗？**
-不需要。程序每次启动都会动态解析包标识与安装路径。
-
-**Q：这是什么黑科技吗？安全吗？**
-全部逻辑都在本仓库里。Windows 版同步 Codex 的 `.env`、创建和恢复快捷方式，并用系统 COM 接口启动打包应用。你可以在「运行日志」里看到它做的每一件事。
-
-## 命令行
-
-命令执行结果写入 `%LOCALAPPDATA%\ChatGPTProxyManager\manager.log`：
+可以用 PowerShell 计算下载文件的 SHA256，与发布页的 `SHA256SUMS.txt` 对照。
 
 ```powershell
-ChatGPTProxyManager.exe --detect     # 输出环境检测结果
-ChatGPTProxyManager.exe --test       # 测试代理连通性（退出码 0 = 通过，2 = 未通过）
-ChatGPTProxyManager.exe --enable     # 一键开启
-ChatGPTProxyManager.exe --restore    # 一键还原
-ChatGPTProxyManager.exe --launch     # 静默带代理启动 ChatGPT（快捷方式使用）
-ChatGPTProxyManager.exe --launch-antigravity # 按保存的配置启动 Antigravity
-ChatGPTProxyManager.exe --launch-gemini      # 启动 Gemini Windows 版，沿用当前系统网络
+Get-FileHash .\AIProxyTray-Windows.zip -Algorithm SHA256
 ```
 
-## 工作原理（给好奇的人）
+## 各应用的启动方式
 
-```
-ChatGPTProxyManager.exe
-├── 检测   读取 MSIX 包仓库注册表 → 包标识 / 版本 / 安装路径（无需 PowerShell、无需管理员）
-│          读 netstat 得到端口占用进程、读注册表得到系统代理、枚举网卡判断 TUN 状态
-├── 开启   用 WScript.Shell 创建或接管快捷方式，指向本程序 --launch
-├── 启动   同步本机 Codex .env，带 --proxy-server 启动 ChatGPT
-│          运行中则显示现有窗口
-└── 还原   移除管理器同步的代理区块并恢复快捷方式
-```
+| 应用 | 启动与代理 | 连通性测试 |
+| --- | --- | --- |
+| **ChatGPT** | 识别微软商店版和独立安装版。启动时为界面传入 `--proxy-server`，并把同一地址同步到本机 Codex 的 `.env`。默认 `127.0.0.1:7897` | HTTP CONNECT 到 `chatgpt.com:443` |
+| **Antigravity** | 自动查找或手动选择 `Antigravity.exe`。向启动的进程传入代理参数和环境变量。默认 `127.0.0.1:7890` | 经代理访问 `generativelanguage.googleapis.com`，显示 HTTP 状态与耗时 |
+| **Gemini** | 查找本机的 Gemini Windows 版，也可手动指定 `Gemini.exe`。程序沿用 Windows 当前网络 | 经卡片填写的代理访问 `gemini.google.com`，默认测试端口 `7890`。该地址仅用于测试 |
 
-- 技术栈：C# 5 + WPF（XAML 运行时由 `XamlReader` 载入）+ 系统自带 `csc.exe` 编译，**零第三方依赖**
-- 主题：两套调色板字典（`src/ThemeLight.xaml` / `src/ThemeDark.xaml`）+ `DynamicResource`，
-  切换时替换合并字典即可瞬时生效，不需要重建控件
-- 窗口使用 `WindowChrome` 和自绘标题栏，浅色与深色主题通过 WPF 背景、卡片阴影和细描边呈现。
+ChatGPT 的 Codex 配置默认写入 `%USERPROFILE%\.codex\.env`。设置了 `CODEX_HOME` 时使用对应目录。程序保留原有条目，更新自己的代理区块。若 ChatGPT 已运行，完全退出再从托盘或窗口启动即可应用新配置。Windows 系统代理和用户级环境变量由用户自行管理，外部登录浏览器使用其现有网络设置。
 
-## 项目结构 & 构建
+## 从测试版升级
 
-```
-src/
-  Core.cs            检测、快捷方式、COM 激活、代理测试、开启/还原、主题管理
-  CodexProxyConfig.cs  本机 Codex .env 同步
-  MainWindow.cs      界面控制（事件绑定、状态刷新、主题切换、动画）
-  MainWindow.xaml    界面样式与布局（运行时加载）
-  TargetApps.cs      GeminiInstallation.cs  GeminiLauncher.cs  AppDashboard.cs
-  ThemeLight.xaml    浅色调色板        ThemeDark.xaml   深色调色板
-  Program.cs         入口与命令行开关
-  app.manifest       逐显示器 DPI 感知、Win10/11 兼容声明
-macos/               macOS 版（SwiftUI 原生应用，独立 SwiftPM 工程）
-  Sources/           检测、启动、连通性测试、启动器管理、界面
-  scripts/           build-app.sh 一键打包 .app、生成图标
-  README.md          macOS 版详细说明（原理 / 使用 / 已知限制）
-build/
-  build.ps1          一键编译（自动把源码转 UTF-8 BOM、缺图标时自动生成）
-  install.ps1        安装到 %LOCALAPPDATA%
-  make-icon.ps1      生成多尺寸 .ico 图标
-dev/                 开发期辅助脚本（截图/像素抽查/模拟点击等），见 dev/README.md
-docs/                README 使用的截图
-```
+退出托盘里的旧启动器，解压新版并运行 `AIProxyTray.exe`。新版会从旧目录读取代理地址、主题、Antigravity 与 Gemini 配置以及原快捷方式备份，并把缺失项复制到 `%LOCALAPPDATA%\AIProxyTray`。如果之前用过「一键开启」，在新版再点一次即可更新桌面和开始菜单快捷方式。
 
-构建（Windows 自带 csc，无需安装 .NET SDK）：
+「一键还原」可以移除启动器写入的 Codex 代理区块和受管快捷方式，并恢复原始 ChatGPT 快捷方式。日志位于 `%LOCALAPPDATA%\AIProxyTray\manager.log`。
+
+## 命令行与构建
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File build\build.ps1     # 输出 dist\ChatGPTProxyManager.exe
-powershell -ExecutionPolicy Bypass -File build\install.ps1   # 安装到 %LOCALAPPDATA% 并复制说明
+.\AIProxyTray.exe --launch
+.\AIProxyTray.exe --launch-antigravity
+.\AIProxyTray.exe --launch-gemini
+.\AIProxyTray.exe --detect
+.\AIProxyTray.exe --test
+.\AIProxyTray.exe --enable
+.\AIProxyTray.exe --restore
+
+# 从仓库根目录构建 dist\AIProxyTray.exe
+powershell -File build\build.ps1
 ```
 
-macOS 版构建（需 Xcode Command Line Tools，Swift 5.9+）：
+Windows 版使用 C#、WPF 和 .NET Framework 自带的 `csc.exe`。构建所需的图标由脚本生成。[开发辅助脚本](dev/README.md) · [深色主题](docs/theme-dark.png) · [跟随系统主题](docs/theme-system.png)
 
-```bash
-cd macos && scripts/build-app.sh    # 输出 macos/build/ChatGPT 代理助手.app
-```
+## 来源与许可证
 
-## 适用范围与已知限制
-
-- 本工具针对 **ChatGPT 桌面版（MSIX 包 `OpenAI.Codex`）**；同一个"带参数启动"的思路也可移植到其它
-  MSIX 打包的 Electron 应用，需要改一下包名匹配规则。
-- **macOS 版**：发布包为 Apple Silicon (arm64) 构建；「检查更新」由 Sparkle 走系统网络，
-  更新 ChatGPT 时需临时开启系统代理（详见 [`macos/README.md`](macos/README.md) 已知限制）。
-- 需要代理客户端保持运行；端口未监听时程序会明确提示，而不是让 ChatGPT 卡住。
-- exe / .app 均未做代码签名，首次运行会触发 SmartScreen / Gatekeeper 提示（README 有放行方法）。
-- 本项目与 OpenAI 无任何关联，仅使用其公开安装的桌面应用。
-- 开发与验证环境：Windows 11（build 26200）+ Clash Verge Rev（mihomo，混合端口 7897）+
-  ChatGPT 桌面版 26.908.4834；macOS 26（Apple Silicon）+ 同一套 Clash Verge + ChatGPT 26.915.31029。
-  其它代理客户端/版本理论同理，欢迎反馈。
-
-## English
-
-**[完整英文说明 → README.en.md](README.en.md)**
-
-Harness Proxy Manager provides a Windows dashboard for **ChatGPT, Antigravity, and Gemini**.
-ChatGPT supports MSIX activation and shortcut integration. Antigravity gets proxy settings in its own
-process, and the Gemini Windows executable launches with the current system network settings. The dashboard
-offers individual proxy settings, connectivity checks, and launch shortcuts in the system tray.
-
-**A native macOS version (SwiftUI, zero dependencies) is also included** in [`macos/`](macos/README.md):
-since the Mac ChatGPT app shares the same Chromium core, it launches the app via
-`open --args --proxy-server=…` (plus optional `--env`), keeping the system proxy and TUN off all the same.
-See the [macOS README](macos/README.md) for details and known limitations (Sparkle-based update checks
-still need the system proxy temporarily).
-
-## 许可
-
-[MIT](LICENSE)
+本项目由 [xztsummer/chatgpt-proxy-manager](https://github.com/xztsummer/chatgpt-proxy-manager) 派生，保留原作者 xztsummer 的版权声明及 [MIT 许可证](LICENSE)。Windows ZIP 随附该许可证。[macOS 源码](macos/README.md)保留上游的 ChatGPT 专用启动器，可单独构建。

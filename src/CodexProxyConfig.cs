@@ -4,18 +4,20 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-namespace ChatGPTProxyManager
+namespace AIProxyTray
 {
     internal static class CodexProxyConfig
     {
-        private const string Begin = "# >>> Harness Proxy Manager: Codex proxy >>>";
-        private const string End = "# <<< Harness Proxy Manager: Codex proxy <<<";
+        private const string PreviousProductName = "Harness Proxy Manager";
+        private const string Begin = "# >>> " + AppConstants.ProductName + ": Codex proxy >>>";
+        private const string End = "# <<< " + AppConstants.ProductName + ": Codex proxy <<<";
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
         private static readonly Regex ManagedBlock = new Regex(
-            @"(?:\r?\n|\A)" + Regex.Escape(Begin) + @"\r?\n" +
+            @"(?:\r?\n|\A)# >>> (?<product>" + Regex.Escape(AppConstants.ProductName) + "|" +
+            Regex.Escape(PreviousProductName) + @"): Codex proxy >>>\r?\n" +
             @"HTTP_PROXY=(?<proxy>[^\r\n]*)\r?\nHTTPS_PROXY=[^\r\n]*\r?\n" +
             @"ALL_PROXY=[^\r\n]*\r?\nNO_PROXY=[^\r\n]*\r?\n" +
-            Regex.Escape(End) + @"(?:\r?\n|\z)", RegexOptions.CultureInvariant);
+            @"# <<< \k<product>: Codex proxy <<<(?:\r?\n|\z)", RegexOptions.CultureInvariant);
 
         private static string EnvPath()
         {
@@ -57,6 +59,7 @@ namespace ChatGPTProxyManager
         private static bool Update(string url)
         {
             string path = EnvPath();
+            // Use the same mutex as the previous version during an upgrade.
             using (var gate = new Mutex(false, @"Local\HarnessProxyManager.CodexEnv"))
             {
                 try
@@ -99,7 +102,7 @@ namespace ChatGPTProxyManager
                     if (updated == original) return false;
 
                     Directory.CreateDirectory(Path.GetDirectoryName(path));
-                    string temporary = path + ".hpm-" + Guid.NewGuid().ToString("N") + ".tmp";
+                    string temporary = path + ".aiproxytray-" + Guid.NewGuid().ToString("N") + ".tmp";
                     try
                     {
                         File.WriteAllText(temporary, updated, Utf8);

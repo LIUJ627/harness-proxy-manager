@@ -1,4 +1,4 @@
-﻿# 编译 ChatGPT 代理助手（使用 Windows 自带 csc + .NET Framework 4.8，无需安装任何 SDK）
+﻿# 编译 AI Proxy Tray（使用 Windows 自带 csc + .NET Framework 4.8，无需安装任何 SDK）
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -40,7 +40,7 @@ $refs = @(
 )
 foreach ($r in $refs) { if (-not (Test-Path $r)) { throw "缺少引用程序集：$r" } }
 
-$out = Join-Path $distDir 'ChatGPTProxyManager.exe'
+$out = Join-Path $distDir 'AIProxyTray.exe'
 $arguments = @(
     '/nologo',
     '/target:winexe',

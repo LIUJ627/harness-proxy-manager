@@ -3,7 +3,7 @@ using System.IO;
 using System.Security;
 using Microsoft.Win32;
 
-namespace ChatGPTProxyManager
+namespace AIProxyTray
 {
     internal static class GeminiInstallation
     {

@@ -1,11 +1,15 @@
-﻿// ChatGPT 代理助手 - 入口（普通模式打开界面；--launch 模式静默带代理启动 ChatGPT）
+﻿// AI Proxy Tray - 入口（普通模式打开界面；--launch 模式静默带代理启动 ChatGPT）
 using System;
 using System.Windows;
 
-[assembly: System.Reflection.AssemblyTitle(ChatGPTProxyManager.AppConstants.ProductName)]
-[assembly: System.Reflection.AssemblyProduct(ChatGPTProxyManager.AppConstants.ProductName)]
+[assembly: System.Reflection.AssemblyTitle(AIProxyTray.AppConstants.ProductName)]
+[assembly: System.Reflection.AssemblyProduct(AIProxyTray.AppConstants.ProductName)]
+[assembly: System.Reflection.AssemblyVersion(AIProxyTray.AppConstants.Version + ".0")]
+[assembly: System.Reflection.AssemblyFileVersion(AIProxyTray.AppConstants.Version + ".0")]
+[assembly: System.Reflection.AssemblyInformationalVersion(AIProxyTray.AppConstants.Version)]
+[assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 xztsummer")]
 
-namespace ChatGPTProxyManager
+namespace AIProxyTray
 {
     internal static class Program
     {
@@ -52,6 +56,7 @@ namespace ChatGPTProxyManager
                 else if (string.Equals(arg, "--detect", StringComparison.OrdinalIgnoreCase)) detectMode = true;
             }
 
+            Paths.ImportPreviousSettings();
             Settings settings = Settings.Load();
 
             foreach (TargetDefinition target in TargetApps.All)
