@@ -2,6 +2,8 @@
 using System;
 using System.Windows;
 
+// The standalone csc build has no project file to emit the framework target.
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 [assembly: System.Reflection.AssemblyTitle(AIProxyTray.AppConstants.ProductName)]
 [assembly: System.Reflection.AssemblyProduct(AIProxyTray.AppConstants.ProductName)]
 [assembly: System.Reflection.AssemblyVersion(AIProxyTray.AppConstants.Version + ".0")]
